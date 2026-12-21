@@ -138,7 +138,7 @@ export function SeniorHome({
   };
 
   return (
-    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-5 sm:space-y-6 pb-12 sm:pb-16 select-none box-border">
+    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-5 sm:space-y-6 pb-32 sm:pb-36 select-none box-border">
       {/* ===================================================================== */}
       {/* 1. COMPACT OFFLINE SYNC STRIP (Section 27: Unobtrusive Indicator)     */}
       {/* ===================================================================== */}
@@ -262,16 +262,34 @@ export function SeniorHome({
           )}
         </div>
 
-        {/* Medicine Photo ABOVE Name + Pill Visual Cue + Listen */}
+        {/* Large Reference Medicine Photo ABOVE Name + Honest Example Badge + Listen */}
         {nextMedicine ? (
-          <div className="rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] p-3.5 space-y-3">
+          <div className="rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] p-3.5 sm:p-4 space-y-3">
             {nextMedicine.photo_url ? (
-              <div className="w-full h-40 rounded-xl overflow-hidden border border-white bg-white shadow-xs">
+              <div className="relative w-full h-48 sm:h-56 rounded-2xl overflow-hidden border-2 border-white bg-white shadow-sm">
                 <img
                   src={nextMedicine.photo_url}
                   alt={`Reference photo of ${nextMedicine.name}`}
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-cover"
                 />
+                {nextMedicine.photo_url.includes("_example.") && (
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-white/95 border border-amber-300 text-[11px] font-black text-amber-900 shadow-xs">
+                    {isHi ? "उदाहरण फ़ोटो — असली पत्ता जोड़ें" : "Example photo — replace with actual strip"}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakText(
+                      `${nextMedicine.name}. ${nextMedicine.pill_color || ""} ${nextMedicine.pill_shape || nextMedicine.unit}. ${nextMedicine.quantity_label || nextMedicine.dosage}. Time ${nextMedicine.times?.[0] || ""}.`,
+                      speechLocale || "en-IN",
+                    )
+                  }
+                  aria-label="Listen to medicine details"
+                  className="absolute bottom-2.5 right-2.5 h-10 px-3.5 rounded-full bg-white/95 hover:bg-white border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Volume2 className="h-4 w-4" aria-hidden="true" /> {isHi ? "सुनें" : "Listen"}
+                </button>
               </div>
             ) : (
               <div className="flex items-center gap-3 bg-white rounded-xl border border-[#E2EAF5] p-3">
@@ -295,7 +313,7 @@ export function SeniorHome({
                   aria-label="Listen to medicine details"
                   className="h-10 px-3 rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  <Volume2 className="h-4 w-4" /> Listen
+                  <Volume2 className="h-4 w-4" /> {isHi ? "सुनें" : "Listen"}
                 </button>
               </div>
             )}
@@ -377,83 +395,126 @@ export function SeniorHome({
       </motion.div>
 
       {/* ===================================================================== */}
-      {/* 5. TODAY'S PROGRESS: 💧 HYDRATION & 🧩 ROUTINE (Section 6, 9, 10)     */}
+      {/* 5. TODAY'S PROGRESS: 💧 HYDRATION (Realistic Glass Cups) & 🧩 ACTIVITIES (Lavender Lotus) */}
       {/* ===================================================================== */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-        {/* HYDRATION CARD (Compact 5 / 8 glasses with droplets) */}
-        <div className="rounded-3xl bg-white border border-sky-200 p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">💧</span>
-              <h3 className="text-base font-black text-[#0F243E]">Hydration</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* HYDRATION CARD — frosted sky-blue card with realistic glass cups matching reference */}
+        <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#F0F9FF] via-white to-[#E0F2FE]/60 border-2 border-[#BAE6FD]/80 p-5 sm:p-6 shadow-[0_8px_30px_-8px_rgba(2,132,199,0.16)] flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between gap-2 relative z-10">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#E0F2FE] to-[#BAE6FD] border border-white shadow-sm flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 32 32" className="w-7 h-7" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="mbDropGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#38BDF8" />
+                      <stop offset="100%" stopColor="#0284C7" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M16 3C16 3 6 14 6 20a10 10 0 0 0 20 0C26 14 16 3 16 3z" fill="url(#mbDropGrad)" />
+                  <ellipse cx="12.5" cy="18.5" rx="2" ry="4" fill="#FFFFFF" opacity="0.45" transform="rotate(-15 12.5 18.5)" />
+                </svg>
+              </div>
+              <h3 className="text-xl sm:text-2xl font-black text-[#0F243E] tracking-tight">
+                {isHi ? "पानी (हाइड्रेशन)" : "Hydration"}
+              </h3>
             </div>
-            <span className="text-sm font-black text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-200">
-              {store.hydrationGlasses} / {store.hydrationTarget} glasses
+            <span className="text-sm font-black text-[#0369A1] bg-[#E0F2FE]/90 px-3.5 py-1.5 rounded-full border border-[#BAE6FD] shrink-0">
+              {store.hydrationGlasses} / {store.hydrationTarget} {isHi ? "गिलास" : "glasses"}
             </span>
           </div>
 
-          {/* Visual 8-glass indicators */}
-          <div className="grid grid-cols-8 gap-1.5 py-1">
+          {/* Realistic SVG Water Glasses */}
+          <div className="grid grid-cols-6 sm:grid-cols-6 gap-2 py-2 relative z-10" aria-label={`${store.hydrationGlasses} of ${store.hydrationTarget} glasses completed`}>
             {Array.from({ length: store.hydrationTarget }).map((_, idx) => {
               const filled = idx < store.hydrationGlasses;
               return (
-                <div
-                  key={idx}
-                  className={`h-8 rounded-lg flex items-center justify-center transition-all ${
-                    filled
-                      ? "bg-sky-500 text-white shadow-2xs"
-                      : "bg-sky-50 border border-sky-200 text-sky-300"
-                  }`}
-                >
-                  <Droplet className={`h-4 w-4 ${filled ? "fill-white" : ""}`} />
+                <div key={idx} className="flex flex-col items-center justify-center">
+                  <svg viewBox="0 0 44 56" className="w-11 h-14 sm:w-12 sm:h-15 drop-shadow-xs transition-transform duration-300" aria-hidden="true">
+                    <defs>
+                      <linearGradient id={`mbWater${idx}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#38BDF8" />
+                        <stop offset="100%" stopColor="#0284C7" />
+                      </linearGradient>
+                    </defs>
+                    {/* Outer glass body */}
+                    <path d="M7 8 L11 49 C11.3 51 13 52 15 52 L29 52 C31 52 32.7 51 33 49 L37 8 Z" fill={filled ? "#E0F2FE" : "#F8FAFC"} stroke={filled ? "#38BDF8" : "#94A3B8"} strokeWidth="2" />
+                    {filled && (
+                      <>
+                        {/* Liquid fill */}
+                        <path d="M9.5 22 L12 48 C12.2 49.5 13.5 50 15 50 L29 50 C30.5 50 31.8 49.5 32 48 L34.5 22 Z" fill={`url(#mbWater${idx})`} />
+                        {/* Meniscus surface highlight */}
+                        <ellipse cx="22" cy="22" rx="12.5" ry="2.8" fill="#7DD3FC" />
+                        {/* Subtle bubbles */}
+                        <circle cx="17" cy="34" r="1.4" fill="#FFFFFF" opacity="0.7" />
+                        <circle cx="26" cy="40" r="1.8" fill="#FFFFFF" opacity="0.6" />
+                        <circle cx="21" cy="44" r="1.1" fill="#FFFFFF" opacity="0.65" />
+                      </>
+                    )}
+                    {/* Top rim */}
+                    <ellipse cx="22" cy="8" rx="15" ry="3.2" fill="none" stroke={filled ? "#7DD3FC" : "#CBD5E1"} strokeWidth="1.8" />
+                    {/* Glass shine */}
+                    <path d="M12 13 L14.5 45" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity={filled ? "0.65" : "0.85"} />
+                  </svg>
                 </div>
               );
             })}
           </div>
 
           <Button
-            size="sm"
+            size="lg"
             onClick={handleAddWater}
-            className="w-full h-11 rounded-xl font-black text-xs sm:text-sm bg-sky-600 hover:bg-sky-700 active:scale-98 text-white shadow-xs gap-1.5 cursor-pointer"
+            className="w-full h-12 sm:h-13 rounded-full font-black text-base bg-gradient-to-r from-[#0284C7] to-[#0077E6] hover:from-[#0369A1] hover:to-[#0265C2] active:scale-[0.98] text-white shadow-[0_6px_18px_-4px_rgba(2,132,199,0.5)] gap-2 cursor-pointer relative z-10"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-5 w-5 stroke-[3]" aria-hidden="true" />
             <span>{isHi ? "1 गिलास पानी जोड़ें" : "Add Water"}</span>
           </Button>
         </div>
 
-        {/* ACTIVITIES CARD (Compact 3 / 5 completed) */}
-        <div className="rounded-3xl bg-white border border-amber-200 p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">🧩</span>
-              <h3 className="text-base font-black text-[#0F243E]">Activities</h3>
+        {/* ACTIVITIES CARD — soft lavender card with delicate lotus silhouette matching reference */}
+        <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#FAF5FF] via-white to-[#F3E8FF]/70 border-2 border-[#E9D5FF]/90 p-5 sm:p-6 shadow-[0_8px_30px_-8px_rgba(124,58,237,0.16)] flex flex-col justify-between space-y-4">
+          {/* Translucent Lotus Watermark */}
+          <svg viewBox="0 0 180 120" className="absolute -right-2 top-3 w-40 h-28 opacity-20 pointer-events-none" aria-hidden="true">
+            <path d="M90 15 C108 42 108 75 90 95 C72 75 72 42 90 15 Z" fill="#A855F7" />
+            <path d="M90 95 C60 80 42 56 38 30 C62 40 78 65 90 95 Z" fill="#C084FC" />
+            <path d="M90 95 C120 80 138 56 142 30 C118 40 102 65 90 95 Z" fill="#C084FC" />
+            <path d="M90 95 C46 92 22 76 12 56 C38 58 68 74 90 95 Z" fill="#D8B4FE" />
+            <path d="M90 95 C134 92 158 76 168 56 C142 58 112 74 90 95 Z" fill="#D8B4FE" />
+          </svg>
+
+          <div className="flex items-center justify-between gap-2 relative z-10">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F3E8FF] to-[#E9D5FF] border border-white shadow-sm flex items-center justify-center shrink-0">
+                <span className="text-2xl" aria-hidden="true">🧩</span>
+              </div>
+              <h3 className="text-xl sm:text-2xl font-black text-[#0F243E] tracking-tight">
+                {isHi ? "दैनिक गतिविधियाँ" : "Activities"}
+              </h3>
             </div>
-            <span className="text-sm font-black text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-              {routinesDone} / {totalRoutines} done
+            <span className="text-sm font-black text-[#6D28D9] bg-[#F3E8FF] px-3.5 py-1.5 rounded-full border border-[#DDD6FE] shrink-0">
+              {routinesDone} / {totalRoutines} {isHi ? "पूर्ण" : "done"}
             </span>
           </div>
 
-          {/* Progress bar */}
-          <div className="space-y-1 py-1">
-            <div className="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden">
+          <div className="space-y-2.5 py-2 relative z-10">
+            <div className="text-sm font-bold text-[#334E68] flex justify-between">
+              <span>{isHi ? "दैनिक दिनचर्या" : "Daily Routine"}</span>
+              <span className="font-black text-[#0F243E]">{routinePercent}% {isHi ? "पूर्ण" : "Completed"}</span>
+            </div>
+            <div className="w-full bg-[#EDE9FE] rounded-full h-3.5 overflow-hidden shadow-inner">
               <div
-                className="bg-amber-500 h-2.5 rounded-full transition-all duration-500"
+                className="bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] h-3.5 rounded-full transition-all duration-500"
                 style={{ width: `${routinePercent}%` }}
               />
-            </div>
-            <div className="text-[11px] font-semibold text-[#5B728D] flex justify-between">
-              <span>Daily Routine</span>
-              <span>{routinePercent}% Completed</span>
             </div>
           </div>
 
           <Button
-            variant="outline"
-            size="sm"
+            size="lg"
             onClick={() => onNavigate("routine")}
-            className="w-full h-11 rounded-xl font-black text-xs sm:text-sm text-amber-900 border-amber-300 hover:bg-amber-50 active:scale-98 shadow-xs cursor-pointer"
+            className="w-full h-12 sm:h-13 rounded-full font-black text-base bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] hover:from-[#6D28D9] hover:to-[#5B21B6] active:scale-[0.98] text-white shadow-[0_6px_18px_-4px_rgba(109,40,217,0.45)] gap-2 cursor-pointer relative z-10"
           >
-            View Routine →
+            <span>{isHi ? "दिनचर्या देखें" : "View Routine"}</span>
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
           </Button>
         </div>
       </div>

@@ -841,6 +841,7 @@ export const DEMO_MEDICINES: Medicine[] = [
     pill_shape: "round",
     quantity_label: "1 tablet after breakfast",
     visual_cue: "Small white round tablet with morning water",
+    photo_url: "/images/medicines/amlodipine_example.jpg",
   },
   {
     id: "med-2",
@@ -862,6 +863,7 @@ export const DEMO_MEDICINES: Medicine[] = [
     pill_shape: "round",
     quantity_label: "1 tablet before sleep",
     visual_cue: "Round amber/peach tablet at night",
+    photo_url: "/images/medicines/donepezil_example.jpg",
   },
   {
     id: "med-3",
@@ -883,6 +885,7 @@ export const DEMO_MEDICINES: Medicine[] = [
     pill_shape: "capsule",
     quantity_label: "1 capsule with lunch",
     visual_cue: "Golden-yellow oval capsule after lunch",
+    photo_url: "/images/medicines/vitamin_example.jpg",
   },
 ];
 
@@ -1485,11 +1488,20 @@ export function useMemoryBondStore() {
     return base;
   });
 
-  // Medicines
+  // Medicines (auto-attaches illustrative example strip photos for demo meds missing a photo!)
   const [medicines, setMedicines] = useState<Medicine[]>(() => {
     try {
       const saved = localStorage.getItem(getKey("medicines"));
-      return saved ? JSON.parse(saved) : DEMO_MEDICINES;
+      if (!saved) return DEMO_MEDICINES;
+      const parsed: Medicine[] = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return DEMO_MEDICINES;
+      return parsed.map((m) => {
+        if (m.photo_url) return m;
+        if (m.id === "med-1") return { ...m, photo_url: "/images/medicines/amlodipine_example.jpg" };
+        if (m.id === "med-2") return { ...m, photo_url: "/images/medicines/donepezil_example.jpg" };
+        if (m.id === "med-3") return { ...m, photo_url: "/images/medicines/vitamin_example.jpg" };
+        return m;
+      });
     } catch {
       return DEMO_MEDICINES;
     }

@@ -484,6 +484,73 @@ async function run() {
     assert.ok(storeMod.DEMO_YOGA_EXERCISES.length >= 4);
   });
 
+  // -------------------------------------------------------------------------
+  // 14. Medicine example photos & Learn & Practice Fitness Library assets
+  // -------------------------------------------------------------------------
+  const fitnessMod = await import("./src/lib/fitnessLibrary");
+
+  await test("All 3 demo medicines reference existing large example blister photos (>50 KB)", () => {
+    assert.ok(storeMod.DEMO_MEDICINES.length >= 3);
+    for (const med of storeMod.DEMO_MEDICINES) {
+      assert.ok(med.photo_url && med.photo_url.startsWith("/images/medicines/"), `Missing photo_url on ${med.name}`);
+      const fp = path.join(process.cwd(), "public", med.photo_url.replace(/^\//, ""));
+      assert.ok(fs.existsSync(fp) && fs.statSync(fp).size > 50_000, `Missing or tiny medicine photo: ${fp}`);
+    }
+  });
+
+  await test("All 5 yoga/chair-squat local guide photos exist (>50 KB) and zero broken paths exist in FITNESS_LIBRARY", () => {
+    const required = [
+      "/images/yoga/surya_step1.jpg",
+      "/images/yoga/surya_step2.jpg",
+      "/images/yoga/surya_step3.jpg",
+      "/images/yoga/chair_squat_step2.jpg",
+      "/images/yoga/chair_squat_step3.jpg",
+    ];
+    for (const rel of required) {
+      const fp = path.join(process.cwd(), "public", rel.replace(/^\//, ""));
+      assert.ok(fs.existsSync(fp) && fs.statSync(fp).size > 50_000, `Missing yoga photo: ${fp}`);
+    }
+    for (const act of fitnessMod.FITNESS_LIBRARY) {
+      if (act.previewImage) {
+        const fp = path.join(process.cwd(), "public", act.previewImage.replace(/^\//, ""));
+        assert.ok(fs.existsSync(fp), `Dangling previewImage in ${act.id}: ${fp}`);
+      }
+      for (const step of act.steps) {
+        if (step.image) {
+          const fp = path.join(process.cwd(), "public", step.image.replace(/^\//, ""));
+          assert.ok(fs.existsSync(fp), `Dangling step image in ${act.id} step ${step.stepNumber}: ${fp}`);
+        }
+      }
+    }
+  });
+
+  await test("FITNESS_CATEGORIES has all 8 required filter tabs and getWeeklyPracticeSummary returns 7 days", () => {
+    const ids = fitnessMod.FITNESS_CATEGORIES.map((c) => c.id);
+    for (const expected of ["all", "yoga", "gym", "breathing", "stretching", "meditation", "chair", "senior_friendly"]) {
+      assert.ok(ids.includes(expected as any), `Missing category: ${expected}`);
+    }
+    const now = new Date(2026, 11, 21, 12, 0, 0);
+    const todayKey = care.getLocalDateKey(now);
+    const summary = fitnessMod.getWeeklyPracticeSummary(
+      [
+        {
+          id: "h1",
+          activityId: "yoga-1",
+          activityName: "Gentle Surya Namaskar",
+          minutes: 5,
+          repsCompleted: 3,
+          dateKey: todayKey,
+          completedAt: now.toISOString(),
+        },
+      ],
+      now,
+    );
+    assert.equal(summary.length, 7);
+    assert.equal(summary[6].dateKey, todayKey);
+    assert.equal(summary[6].count, 1);
+    assert.equal(summary[6].minutes, 5);
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

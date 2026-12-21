@@ -333,30 +333,50 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                   isLow ? "border-amber-400/60 bg-amber-50/20" : "border-border hover:border-primary/50"
                 }`}
               >
-                {/* Caregiver Reference Photo & Pill Shape Cue ABOVE Medicine Name */}
-                <div className="rounded-2xl border border-[#E2EAF5] bg-[#F4F8FD] p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {med.photo_url ? (
+                {/* Caregiver Reference Photo & Pill Shape Cue ABOVE Medicine Name (large & clear for seniors) */}
+                <div className="rounded-2xl border border-[#E2EAF5] bg-[#F4F8FD] p-3 space-y-2.5">
+                  {med.photo_url ? (
+                    <div className="relative w-full h-40 sm:h-44 rounded-2xl overflow-hidden border-2 border-white bg-white shadow-sm">
                       <img
                         src={med.photo_url}
                         alt={`Reference photo of ${med.name}`}
-                        className="w-20 h-16 rounded-xl object-cover border border-white shadow-xs shrink-0"
+                        className="w-full h-full object-cover"
                       />
-                    ) : (
-                      <div className="w-16 h-16 rounded-xl bg-white border border-[#E2EAF5] flex items-center justify-center shrink-0">
-                        <PillVisualBadge color={med.pill_color} shape={med.pill_shape} size="md" />
+                      {med.photo_url.includes("_example.") && (
+                        <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-white/95 border border-amber-300 text-[10px] font-black text-amber-900 shadow-xs">
+                          {isHi ? "उदाहरण फ़ोटो — असली पत्ता जोड़ें" : "Example photo — replace with actual strip"}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakMedicineCard(med)}
+                        aria-label={`Read details for ${med.name}`}
+                        className="absolute bottom-2 right-2 h-9 px-3 rounded-full bg-white/95 hover:bg-white border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer shadow-sm"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" /> {isHi ? "सुनें" : "Listen"}
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {!med.photo_url && (
+                        <div className="w-12 h-12 rounded-xl bg-white border border-[#E2EAF5] flex items-center justify-center shrink-0">
+                          <PillVisualBadge color={med.pill_color} shape={med.pill_shape} size="md" />
+                        </div>
+                      )}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-black text-[#0F243E] truncate">
+                          {med.pill_color || "Standard"} {med.pill_shape || med.unit}
+                        </div>
+                        <div className="text-[11px] font-bold text-[#0369A1] truncate">
+                          Qty: {med.quantity_label || med.dosage}
+                        </div>
                       </div>
-                    )}
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-black text-[#0F243E] truncate">
-                        {med.pill_color || "Standard"} {med.pill_shape || med.unit}
-                      </div>
-                      <div className="text-[11px] font-bold text-[#0369A1] truncate">
-                        Qty: {med.quantity_label || med.dosage}
-                      </div>
-                      <label className="inline-flex items-center gap-1 text-[11px] font-black text-[#1E6FD9] hover:underline cursor-pointer">
-                        <Camera className="h-3 w-3" />
-                        {med.photo_url ? "Change Photo" : "Add Photo"}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-[#CBD5E1] text-[11px] font-black text-[#1E6FD9] hover:bg-sky-50 cursor-pointer">
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        {med.photo_url ? (isHi ? "फ़ोटो बदलें" : "Change Photo") : (isHi ? "फ़ोटो जोड़ें" : "Add Photo")}
                         <input
                           type="file"
                           accept="image/*"
@@ -365,16 +385,18 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                           onChange={(e) => handleUploadCardPhoto(med.id, e.target.files?.[0])}
                         />
                       </label>
+                      {!med.photo_url && (
+                        <button
+                          type="button"
+                          onClick={() => handleSpeakMedicineCard(med)}
+                          aria-label={`Read details for ${med.name}`}
+                          className="h-9 px-3 rounded-xl bg-white border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer hover:bg-[#E0F2FE]"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" /> {isHi ? "सुनें" : "Listen"}
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSpeakMedicineCard(med)}
-                    aria-label={`Read details for ${med.name}`}
-                    className="h-10 px-3 rounded-xl bg-white border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0 hover:bg-[#E0F2FE]"
-                  >
-                    <Volume2 className="h-4 w-4" /> Listen
-                  </button>
                 </div>
 
                 {/* Header with Visual Status State */}
