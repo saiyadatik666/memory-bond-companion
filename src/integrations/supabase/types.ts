@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -26,6 +26,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -58,6 +59,7 @@ export type Database = {
           senior_id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           caregiver_id: string
           created_at?: string
@@ -84,6 +86,7 @@ export type Database = {
           time: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity: string
           created_at?: string
@@ -116,6 +119,7 @@ export type Database = {
           relationship: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -150,6 +154,7 @@ export type Database = {
           total: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           difficulty?: string
@@ -179,6 +184,7 @@ export type Database = {
           taken_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           medicine_id: string
@@ -214,6 +220,7 @@ export type Database = {
           quantity: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -261,6 +268,7 @@ export type Database = {
           user_id: string
           warn_days: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           daily_usage?: number
@@ -312,6 +320,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           created_at?: string
@@ -340,6 +349,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           created_at?: string
@@ -370,6 +380,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           category?: string
@@ -405,6 +416,7 @@ export type Database = {
           updated_at: string
           voice_enabled: boolean
         }
+        ComputedFields: never
         Insert: {
           age_range?: string | null
           created_at?: string
@@ -443,6 +455,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           logged_at?: string
@@ -481,6 +494,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -520,6 +534,7 @@ export type Database = {
           notified: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           demo?: boolean
