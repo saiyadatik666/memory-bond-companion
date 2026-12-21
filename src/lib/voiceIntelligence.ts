@@ -226,59 +226,122 @@ export function evaluateDateTimeQuery(rawText: string, lang = "hi"): string | nu
     t.includes("આજે કઈ તારીખ") ||
     t.includes("what is the date") ||
     t.includes("today date") ||
-    t.includes("todays date");
+    t.includes("todays date") ||
+    t.includes("aaj tarikh") ||
+    t.includes("aaj ki tarikh");
 
   const isTimeQuery =
     t.includes("क्या समय") ||
     t.includes("कितने बजे") ||
-    t.includes("કેટલા વાગ્યા") ||
-    t.includes("what time") ||
-    t.includes("time kya") ||
-    t.includes("current time") ||
+    t.includes("टाइम कितना") ||
+    t.includes("कितना टाइम") ||
+    t.includes("टाइम बता") ||
+    t.includes("टाइम हुआ") ||
+    t.includes("टाइम देखना") ||
+    t.includes("सही टाइम") ||
+    t.includes("अभी टाइम") ||
+    t.includes("समय बता") ||
+    t.includes("समय हुआ") ||
+    t.includes("समय कितना") ||
     t.includes("समय क्या") ||
+    t.includes("घड़ी में") ||
+    t.includes("वक्त क्या") ||
+    t.includes("कितना वक्त") ||
+    t.includes("કેટલા વાગ્યા") ||
+    t.includes("ટાઇમ કેટલો") ||
+    t.includes("ટાઈમ") ||
+    t.includes("સમય કેટલો") ||
+    t.includes("સમય શું") ||
+    t.includes("what time") ||
+    t.includes("what's the time") ||
+    t.includes("whats the time") ||
+    t.includes("tell me the time") ||
+    t.includes("time right now") ||
+    t.includes("time now") ||
+    t.includes("time please") ||
+    t.includes("time kya") ||
+    t.includes("kitna time") ||
+    t.includes("time kitna") ||
+    t.includes("time batao") ||
+    t.includes("time hua") ||
+    t.includes("samay batao") ||
+    t.includes("samay kya") ||
+    t.includes("current time") ||
+    t.includes("live time") ||
     t.includes("kya time");
 
   if (!isDayOrDateQuery && !isTimeQuery) return null;
 
+  // Support city-specific timezone lookup when user asks about another city/region
+  const cityTimezones: Array<{ keys: string[]; tz: string; labelHi: string; labelEn: string }> = [
+    { keys: ["london", "लंदन", "uk"], tz: "Europe/London", labelHi: "लंदन", labelEn: "London" },
+    { keys: ["dubai", "दुबई"], tz: "Asia/Dubai", labelHi: "दुबई", labelEn: "Dubai" },
+    { keys: ["new york", "न्यूयॉर्क", "usa"], tz: "America/New_York", labelHi: "न्यूयॉर्क", labelEn: "New York" },
+    { keys: ["singapore", "सिंगापुर"], tz: "Asia/Singapore", labelHi: "सिंगापुर", labelEn: "Singapore" },
+    { keys: ["tokyo", "टोक्यो", "japan"], tz: "Asia/Tokyo", labelHi: "टोक्यो", labelEn: "Tokyo" },
+    { keys: ["indore", "इंदौर", "ahmedabad", "अहमदाबाद", "mahesana", "मेहसाणा", "guwahati", "गुवाहाटी", "assam", "mumbai", "मुंबई", "delhi", "दिल्ली", "kolkata", "कोलकाता", "india", "भारत"], tz: "Asia/Kolkata", labelHi: "भारत", labelEn: "India" },
+  ];
+  const matchedCity = cityTimezones.find((c) => c.keys.some((k) => t.includes(k)));
+  let activeTz = "Asia/Kolkata";
+  try {
+    activeTz = matchedCity?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+  } catch {
+    activeTz = matchedCity?.tz || "Asia/Kolkata";
+  }
+
   const now = new Date();
-  const dayNamesHi = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
-  const dayNamesGu = ["રવિવાર", "સોમવાર", "મંગળવાર", "બુધવાર", "ગુરુવાર", "શુક્રવાર", "શનિવાર"];
-  const dayNamesEn = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  let hours24 = now.getHours();
+  let minutesStr = String(now.getMinutes()).padStart(2, "0");
+  let weekdayEn = now.toLocaleDateString("en-IN", { weekday: "long" });
+  let dateEn = now.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+  let weekdayHi = weekdayEn;
+  let dateHi = dateEn;
+  let weekdayGu = weekdayEn;
+  let dateGu = dateEn;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: activeTz,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const hPart = parts.find((p) => p.type === "hour")?.value;
+    const mPart = parts.find((p) => p.type === "minute")?.value;
+    if (hPart !== undefined) hours24 = Number(hPart) % 24;
+    if (mPart !== undefined) minutesStr = mPart;
+    weekdayEn = new Intl.DateTimeFormat("en-IN", { timeZone: activeTz, weekday: "long" }).format(now);
+    dateEn = new Intl.DateTimeFormat("en-IN", { timeZone: activeTz, day: "numeric", month: "long", year: "numeric" }).format(now);
+    weekdayHi = new Intl.DateTimeFormat("hi-IN", { timeZone: activeTz, weekday: "long" }).format(now);
+    dateHi = new Intl.DateTimeFormat("hi-IN", { timeZone: activeTz, day: "numeric", month: "long", year: "numeric" }).format(now);
+    weekdayGu = new Intl.DateTimeFormat("gu-IN", { timeZone: activeTz, weekday: "long" }).format(now);
+    dateGu = new Intl.DateTimeFormat("gu-IN", { timeZone: activeTz, day: "numeric", month: "long", year: "numeric" }).format(now);
+  } catch { /* fallback to local Date */ }
 
-  const monthNamesHi = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
-  const monthNamesGu = ["જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન", "જુલાઈ", "ઓગસ્ટ", "સપ્ટેમ્બર", "ઓક્ટોબર", "નવેમ્બર", "ડિસેમ્બર"];
-  const monthNamesEn = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const periodHi = hours24 >= 20 || hours24 < 4 ? "रात" : hours24 >= 16 ? "शाम" : hours24 >= 12 ? "दोपहर" : "सुबह";
+  const periodGu = hours24 >= 20 || hours24 < 4 ? "રાત્રે" : hours24 >= 16 ? "સાંજે" : hours24 >= 12 ? "બપોરે" : "સવારે";
+  const periodEn = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  const placeHi = matchedCity ? `${matchedCity.labelHi} में ` : "";
+  const placeEn = matchedCity ? ` in ${matchedCity.labelEn}` : "";
 
-  const dayIdx = now.getDay();
-  const dateNum = now.getDate();
-  const monthIdx = now.getMonth();
-  const yearNum = now.getFullYear();
-
-  let hours = now.getHours();
-  const minutes = String(now.getMinutes()).padStart(2, "0");
-  const periodHi = hours >= 18 ? "रात" : hours >= 16 ? "शाम" : hours >= 12 ? "दोपहर" : "सुबह";
-  const periodGu = hours >= 18 ? "રાત્રે" : hours >= 16 ? "સાંજે" : hours >= 12 ? "બપોરે" : "સવારે";
-  const periodEn = hours >= 12 ? "PM" : "AM";
-  const hours12 = hours % 12 === 0 ? 12 : hours % 12;
+  if (isTimeQuery && !isDayOrDateQuery) {
+    if (lang === "gu") {
+      return `હમણાં ${periodGu} ${hours12} વાગીને ${minutesStr} મિનિટ થઈ છે (${weekdayGu}, ${dateGu}).`;
+    }
+    if (lang === "en") {
+      return `The current live time${placeEn} is ${hours12}:${minutesStr} ${periodEn} (${weekdayEn}, ${dateEn}, ${activeTz}).`;
+    }
+    return `अभी ${placeHi}${periodHi} के ${hours12} बजकर ${minutesStr} मिनट हुए हैं। आज ${weekdayHi}, ${dateHi} है।`;
+  }
 
   if (isDayOrDateQuery) {
     if (lang === "gu") {
-      return `આજે ${dayNamesGu[dayIdx]}, ${dateNum} ${monthNamesGu[monthIdx]} ${yearNum} છે.`;
+      return `આજે ${weekdayGu}, ${dateGu} છે. સમય: ${periodGu} ${hours12}:${minutesStr}.`;
     }
     if (lang === "en") {
-      return `Today is ${dayNamesEn[dayIdx]}, ${monthNamesEn[monthIdx]} ${dateNum}, ${yearNum}.`;
+      return `Today${placeEn} is ${weekdayEn}, ${dateEn}, and the current time is ${hours12}:${minutesStr} ${periodEn}.`;
     }
-    return `आज ${dayNamesHi[dayIdx]}, ${dateNum} ${monthNamesHi[monthIdx]} ${yearNum} है।`;
-  }
-
-  if (isTimeQuery) {
-    if (lang === "gu") {
-      return `હમણાં ${periodGu} ${hours12} વાગીને ${minutes} મિનિટ થઈ છે.`;
-    }
-    if (lang === "en") {
-      return `The current time is ${hours12}:${minutes} ${periodEn}.`;
-    }
-    return `अभी ${periodHi} के ${hours12} बजकर ${minutes} मिनट हुए हैं।`;
+    return `आज ${weekdayHi}, ${dateHi} है और अभी ${periodHi} के ${hours12} बजकर ${minutesStr} मिनट हुए हैं।`;
   }
 
   return null;
@@ -545,10 +608,28 @@ function buildLiveAppContext(store: MemoryBondStore) {
     nextTaskParts.push(`Appointment: ${nextAppt.title} on ${nextAppt.date} at ${nextAppt.time}`);
   }
 
+  const now = new Date();
+  let userTimezone = "Asia/Kolkata";
+  try {
+    userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+  } catch { /* fallback */ }
+  let currentLocalTime = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+  let currentLocalDate = now.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+  let currentWeekday = now.toLocaleDateString("en-IN", { weekday: "long" });
+  try {
+    currentLocalTime = new Intl.DateTimeFormat("en-IN", { timeZone: userTimezone, hour: "2-digit", minute: "2-digit", hour12: true }).format(now);
+    currentLocalDate = new Intl.DateTimeFormat("en-IN", { timeZone: userTimezone, day: "numeric", month: "long", year: "numeric" }).format(now);
+    currentWeekday = new Intl.DateTimeFormat("en-IN", { timeZone: userTimezone, weekday: "long" }).format(now);
+  } catch { /* keep local */ }
+
   return {
     userName: store.profile?.full_name || "Senior",
     userAge: store.profile?.age_range || "70",
     userRegion: store.profile?.selected_state || "India",
+    userTimezone,
+    currentLocalTime,
+    currentLocalDate,
+    currentWeekday,
     medicinesCount: (store.medicines || []).length,
     pendingMeds:
       pendingMeds.length > 0

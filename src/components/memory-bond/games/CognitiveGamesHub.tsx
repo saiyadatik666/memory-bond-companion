@@ -1435,6 +1435,34 @@ export function CognitiveGamesHub({
             )}
           </div>
 
+          {/* Gentle Yoga & Caregiver-Assigned Movement Card */}
+          {onNavigate && (
+            <div className="rounded-3xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50 to-white p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-3xl shrink-0 shadow-sm" aria-hidden="true">
+                  🧘
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-lg font-black text-foreground">
+                    {isHi ? "योग और हल्का व्यायाम (केयरगिवर द्वारा सेट)" : "Gentle Yoga & Movement (Caregiver-Assigned)"}
+                  </h4>
+                  <p className="text-xs sm:text-sm font-medium text-muted-foreground">
+                    {isHi
+                      ? "सूर्य नमस्कार, अनुलोम-विलोम, चेयर स्ट्रेच — आसान रिपीटीशन काउंटर और वॉइस गाइड के साथ।"
+                      : "Surya Namaskar, Anulom Vilom, and chair stretches with calm rep tracking and voice guidance."}
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                onClick={() => onNavigate("yoga")}
+                className="min-h-12 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm cursor-pointer shrink-0"
+              >
+                {isHi ? "योग खोलें →" : "Open Yoga →"}
+              </Button>
+            </div>
+          )}
+
           {/* North Eastern Cultural Region Cognitive Content Selector (Requirement 8) */}
           <div className="rounded-3xl border border-border bg-secondary/30 p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

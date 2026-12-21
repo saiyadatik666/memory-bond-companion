@@ -19,6 +19,7 @@ import { MemoryCuesView } from "./MemoryCuesView";
 import { MemoryJournalView } from "./MemoryJournalView";
 import { DailyRoutineView } from "./DailyRoutineView";
 import { MemoryGarden } from "./MemoryGarden";
+import { YogaMovementView } from "./YogaMovementView";
 import { AppointmentsView } from "./AppointmentsView";
 import { FamilyManagementView } from "./FamilyManagementView";
 import { FamilyTreeView } from "./FamilyTreeView";
@@ -562,6 +563,8 @@ export function MemoryBondApp() {
                   <MemoryGarden store={store} onNavigate={handleNavigate} />
                 </div>
               )}
+
+              {currentTab === "yoga" && <YogaMovementView store={store} />}
 
               {currentTab === "appointments" && <AppointmentsView store={store} />}
 

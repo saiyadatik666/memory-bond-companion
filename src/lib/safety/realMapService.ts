@@ -51,56 +51,28 @@ export const DEFAULT_SELECTED_LOCATION: SelectedSearchLocation = {
 // Clearly labeled offline city references — only offered for explicit user click
 // when live geocoding fails or device is offline.
 export const OFFLINE_CITY_REFERENCES: SelectedSearchLocation[] = [
-  {
-    name: "Ahmedabad",
-    city: "Ahmedabad",
-    state: "Gujarat",
-    country: "India",
-    latitude: 23.0225,
-    longitude: 72.5714,
-    displayName: "Ahmedabad, Gujarat, India (Offline Reference)",
-    source: "fallback",
-  },
-  {
-    name: "Mahesana",
-    city: "Mahesana",
-    state: "Gujarat",
-    country: "India",
-    latitude: 23.5979685,
-    longitude: 72.3698056,
-    displayName: "Mahesana, Gujarat, India (Offline Reference)",
-    source: "fallback",
-  },
-  {
-    name: "Vadodara",
-    city: "Vadodara",
-    state: "Gujarat",
-    country: "India",
-    latitude: 22.3072,
-    longitude: 73.1812,
-    displayName: "Vadodara, Gujarat, India (Offline Reference)",
-    source: "fallback",
-  },
-  {
-    name: "Guwahati",
-    city: "Guwahati",
-    state: "Assam",
-    country: "India",
-    latitude: 26.1445,
-    longitude: 91.7362,
-    displayName: "Guwahati, Assam, India (Offline Reference)",
-    source: "fallback",
-  },
-  {
-    name: "Shillong",
-    city: "Shillong",
-    state: "Meghalaya",
-    country: "India",
-    latitude: 25.5788,
-    longitude: 91.8933,
-    displayName: "Shillong, Meghalaya, India (Offline Reference)",
-    source: "fallback",
-  },
+  { name: "Ahmedabad", city: "Ahmedabad", state: "Gujarat", country: "India", latitude: 23.0225, longitude: 72.5714, displayName: "Ahmedabad, Gujarat, India (Offline Reference)", source: "fallback" },
+  { name: "Mahesana", city: "Mahesana", state: "Gujarat", country: "India", latitude: 23.5979685, longitude: 72.3698056, displayName: "Mahesana, Gujarat, India (Offline Reference)", source: "fallback" },
+  { name: "Vadodara", city: "Vadodara", state: "Gujarat", country: "India", latitude: 22.3072, longitude: 73.1812, displayName: "Vadodara, Gujarat, India (Offline Reference)", source: "fallback" },
+  { name: "Surat", city: "Surat", state: "Gujarat", country: "India", latitude: 21.1702, longitude: 72.8311, displayName: "Surat, Gujarat, India (Offline Reference)", source: "fallback" },
+  { name: "Rajkot", city: "Rajkot", state: "Gujarat", country: "India", latitude: 22.3039, longitude: 70.8022, displayName: "Rajkot, Gujarat, India (Offline Reference)", source: "fallback" },
+  { name: "Indore", city: "Indore", state: "Madhya Pradesh", country: "India", latitude: 22.7196, longitude: 75.8577, displayName: "Indore, Madhya Pradesh, India (Offline Reference)", source: "fallback" },
+  { name: "Mumbai", city: "Mumbai", state: "Maharashtra", country: "India", latitude: 19.076, longitude: 72.8777, displayName: "Mumbai, Maharashtra, India (Offline Reference)", source: "fallback" },
+  { name: "Pune", city: "Pune", state: "Maharashtra", country: "India", latitude: 18.5204, longitude: 73.8567, displayName: "Pune, Maharashtra, India (Offline Reference)", source: "fallback" },
+  { name: "Delhi", city: "Delhi", state: "Delhi", country: "India", latitude: 28.6139, longitude: 77.209, displayName: "New Delhi, India (Offline Reference)", source: "fallback" },
+  { name: "Jaipur", city: "Jaipur", state: "Rajasthan", country: "India", latitude: 26.9124, longitude: 75.7873, displayName: "Jaipur, Rajasthan, India (Offline Reference)", source: "fallback" },
+  { name: "Bengaluru", city: "Bengaluru", state: "Karnataka", country: "India", latitude: 12.9716, longitude: 77.5946, displayName: "Bengaluru, Karnataka, India (Offline Reference)", source: "fallback" },
+  { name: "Hyderabad", city: "Hyderabad", state: "Telangana", country: "India", latitude: 17.385, longitude: 78.4867, displayName: "Hyderabad, Telangana, India (Offline Reference)", source: "fallback" },
+  { name: "Chennai", city: "Chennai", state: "Tamil Nadu", country: "India", latitude: 13.0827, longitude: 80.2707, displayName: "Chennai, Tamil Nadu, India (Offline Reference)", source: "fallback" },
+  { name: "Kolkata", city: "Kolkata", state: "West Bengal", country: "India", latitude: 22.5726, longitude: 88.3639, displayName: "Kolkata, West Bengal, India (Offline Reference)", source: "fallback" },
+  { name: "Guwahati", city: "Guwahati", state: "Assam", country: "India", latitude: 26.1445, longitude: 91.7362, displayName: "Guwahati, Assam, India (Offline Reference)", source: "fallback" },
+  { name: "Shillong", city: "Shillong", state: "Meghalaya", country: "India", latitude: 25.5788, longitude: 91.8933, displayName: "Shillong, Meghalaya, India (Offline Reference)", source: "fallback" },
+  { name: "Imphal", city: "Imphal", state: "Manipur", country: "India", latitude: 24.817, longitude: 93.9368, displayName: "Imphal, Manipur, India (Offline Reference)", source: "fallback" },
+  { name: "Aizawl", city: "Aizawl", state: "Mizoram", country: "India", latitude: 23.7271, longitude: 92.7176, displayName: "Aizawl, Mizoram, India (Offline Reference)", source: "fallback" },
+  { name: "Kohima", city: "Kohima", state: "Nagaland", country: "India", latitude: 25.6751, longitude: 94.1086, displayName: "Kohima, Nagaland, India (Offline Reference)", source: "fallback" },
+  { name: "Agartala", city: "Agartala", state: "Tripura", country: "India", latitude: 23.8315, longitude: 91.2868, displayName: "Agartala, Tripura, India (Offline Reference)", source: "fallback" },
+  { name: "Gangtok", city: "Gangtok", state: "Sikkim", country: "India", latitude: 27.3389, longitude: 88.6065, displayName: "Gangtok, Sikkim, India (Offline Reference)", source: "fallback" },
+  { name: "Itanagar", city: "Itanagar", state: "Arunachal Pradesh", country: "India", latitude: 27.0844, longitude: 93.6053, displayName: "Itanagar, Arunachal Pradesh, India (Offline Reference)", source: "fallback" },
 ];
 
 // Regional center alias
@@ -281,12 +253,46 @@ export interface LocationSearchResponse {
   results: SelectedSearchLocation[];
   errorMessage?: string;
   isOffline?: boolean;
-  source: "live_osm";
+  source: "live_osm" | "live_openmeteo";
+}
+
+async function searchLocationsOpenMeteo(cleanQ: string): Promise<SelectedSearchLocation[] | null> {
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      cleanQ
+    )}&count=8&language=en&format=json`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data?.results) ? data.results : [];
+    const indian = list.filter(
+      (item: any) =>
+        item &&
+        typeof item.latitude === "number" &&
+        typeof item.longitude === "number" &&
+        (String(item.country_code || "").toUpperCase() === "IN" ||
+          isInsideIndia(item.latitude, item.longitude))
+    );
+    return indian.map((item: any) => ({
+      name: String(item.name || cleanQ),
+      city: String(item.name || cleanQ),
+      state: String(item.admin1 || ""),
+      country: String(item.country || "India"),
+      latitude: item.latitude,
+      longitude: item.longitude,
+      displayName: [item.name, item.admin1, item.country || "India"].filter(Boolean).join(", "),
+      placeId: String(item.id || ""),
+      source: "manual" as const,
+    }));
+  } catch (err) {
+    console.warn("[RealMap] Open-Meteo geocoding fallback failed:", err);
+    return null;
+  }
 }
 
 /**
- * Searches locations in India with explicit status/error reporting
- * so UI can show loading, empty, error, retry, and never swallow failures.
+ * Searches locations in India with multi-provider live geocoding (Nominatim + Open-Meteo fallback)
+ * and explicit status/error reporting so failures are never silently swallowed.
  */
 export async function searchLocationsWithStatus(
   query: string
@@ -306,57 +312,49 @@ export async function searchLocationsWithStatus(
     };
   }
 
+  // Provider 1: OpenStreetMap Nominatim
+  let primaryFailed = false;
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       cleanQ
     )}&limit=6&addressdetails=1&countrycodes=in`;
 
-    // Note: Do NOT set forbidden User-Agent header in browser fetch.
-    const res = await fetch(url, {
-      headers: { Accept: "application/json" },
-    });
-
-    if (!res.ok) {
-      return {
-        status: "error",
-        results: [],
-        errorMessage:
-          res.status === 429
-            ? "Location search is busy right now (rate limit). Please wait a moment and tap Retry."
-            : `Location service returned status ${res.status}. Please tap Retry or choose an offline city reference.`,
-        source: "live_osm",
-      };
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        const results = data
+          .filter((item: any) => isInsideIndia(parseFloat(item.lat), parseFloat(item.lon)))
+          .map(parseNominatimPlace);
+        if (results.length > 0) {
+          return { status: "ok", results, source: "live_osm" };
+        }
+      }
+    } else {
+      primaryFailed = true;
     }
-
-    const data = await res.json();
-    if (!Array.isArray(data)) {
-      return {
-        status: "error",
-        results: [],
-        errorMessage: "Unexpected response from location service. Please tap Retry.",
-        source: "live_osm",
-      };
-    }
-
-    const results = data
-      .filter((item: any) => isInsideIndia(parseFloat(item.lat), parseFloat(item.lon)))
-      .map(parseNominatimPlace);
-
-    return {
-      status: results.length > 0 ? "ok" : "empty",
-      results,
-      source: "live_osm",
-    };
   } catch (err: unknown) {
+    primaryFailed = true;
     console.warn("[RealMap] searchLocationsWithStatus failed:", err);
+  }
+
+  // Provider 2: Open-Meteo Geocoding API (fast, CORS-friendly, no User-Agent requirement)
+  const meteoResults = await searchLocationsOpenMeteo(cleanQ);
+  if (meteoResults && meteoResults.length > 0) {
+    return { status: "ok", results: meteoResults, source: "live_openmeteo" };
+  }
+
+  if (primaryFailed && meteoResults === null) {
     return {
       status: "error",
       results: [],
       errorMessage:
-        "Could not reach the location search service. Check your connection and tap Retry, or pick an offline city reference below.",
+        "Could not reach live location search services right now. Tap Retry or pick an offline city reference below.",
       source: "live_osm",
     };
   }
+
+  return { status: "empty", results: [], source: primaryFailed ? "live_openmeteo" : "live_osm" };
 }
 
 /**

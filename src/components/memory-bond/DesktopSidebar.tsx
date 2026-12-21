@@ -37,7 +37,7 @@ export function DesktopSidebar({
   onOpenSos,
   onOpenNotifications,
 }: DesktopSidebarProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const role: UserRole = store.profile.role;
   const unreadCount = store.notifications.filter((n) => !n.read).length || 3;
 
@@ -54,6 +54,7 @@ export function DesktopSidebar({
     { id: "home", label: t("home") || "Home", icon: Home },
     { id: "ner_logistics", label: t("nerRoadHelp") || "Road Help", icon: MapPin },
     { id: "games", label: t("games") || "Games", icon: Gamepad2 },
+    { id: "yoga", label: lang === "hi" ? "योग व व्यायाम" : "Yoga", icon: Heart },
     { id: "medicines", label: t("medicines") || "Medicines", icon: Pill },
     { id: "appointments", label: t("appointments") || "Appointments", icon: Calendar },
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
@@ -72,6 +73,7 @@ export function DesktopSidebar({
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
     { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
     { id: "routine", label: t("routine") || "Daily Routine", icon: Sun },
+    { id: "yoga", label: lang === "hi" ? "योग व व्यायाम" : "Yoga", icon: Heart },
     { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
     { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
   ];

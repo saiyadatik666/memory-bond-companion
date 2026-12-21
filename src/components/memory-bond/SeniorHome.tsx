@@ -416,8 +416,8 @@ export function SeniorHome({
             onClick={handleAddWater}
             className="w-full h-11 rounded-xl font-black text-xs sm:text-sm bg-sky-600 hover:bg-sky-700 active:scale-98 text-white shadow-xs gap-1.5 cursor-pointer"
           >
-            <Plus className="h-4 w-4" />
-            <span>+ Add Water</span>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>{isHi ? "1 गिलास पानी जोड़ें" : "Add Water"}</span>
           </Button>
         </div>
 
@@ -459,11 +459,11 @@ export function SeniorHome({
       </div>
 
       {/* ===================================================================== */}
-      {/* MEMORY & COMFORT HUB (Yaadein, Ye Kaun Hain?, Ghar Ka Rasta, Calm Breathing) */}
+      {/* MEMORY & COMFORT HUB (Yaadein, Ye Kaun Hain?, Ghar Ka Rasta, Calm Breathing, Yoga) */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base sm:text-lg font-black text-[#0F243E]">
-            Memory, Safety & Comfort
+            {isHi ? "यादें, परिवार, योग व सुरक्षा" : "Memory, Yoga, Safety & Comfort"}
           </h3>
           <button
             type="button"
@@ -474,23 +474,29 @@ export function SeniorHome({
             }}
             className="h-10 px-4 rounded-full bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <ShieldCheck className="h-4 w-4" />
-            {checkInDone ? "Checked In!" : "I Am Fine (Check-In)"}
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            {checkInDone
+              ? isHi ? "चेक-इन दर्ज!" : "Checked In!"
+              : isHi ? "मैं ठीक हूँ (चेक-इन)" : "I Am Fine (Check-In)"}
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
           <button
             type="button"
             onClick={() => setIsYaadeinOpen(true)}
             className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#F59E0B] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
           >
             <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#92400E] flex items-center justify-center">
-              <Heart className="h-5 w-5" />
+              <Heart className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Yaadein Slideshow</div>
-              <div className="text-[11px] font-semibold text-[#5B728D]">Photos & soft tone</div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
+                {isHi ? "यादें स्लाइडशो" : "Yaadein Slideshow"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">
+                {isHi ? "तस्वीरें व मधुर धुन" : "Photos & soft tone"}
+              </div>
             </div>
           </button>
 
@@ -500,11 +506,33 @@ export function SeniorHome({
             className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#1E6FD9] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
           >
             <div className="w-10 h-10 rounded-xl bg-[#EBF3FC] text-[#1E6FD9] flex items-center justify-center">
-              <Users className="h-5 w-5" />
+              <Users className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Ye Kaun Hain?</div>
-              <div className="text-[11px] font-semibold text-[#5B728D]">Family photo helper</div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
+                {isHi ? "ये कौन हैं?" : "Who Is This?"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">
+                {isHi ? "बड़े फ़ोटो से पहचानें" : "Large family photos"}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate("yoga")}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#059669] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#059669] flex items-center justify-center text-xl" aria-hidden="true">
+              🧘
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
+                {isHi ? "योग व हल्का व्यायाम" : "Yoga & Movement"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">
+                {isHi ? "सूर्य नमस्कार व स्ट्रेच" : "Caregiver-guided reps"}
+              </div>
             </div>
           </button>
 
@@ -514,11 +542,15 @@ export function SeniorHome({
             className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#16A34A] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
           >
             <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
-              <Home className="h-5 w-5" />
+              <Home className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Ghar Ka Rasta</div>
-              <div className="text-[11px] font-semibold text-[#5B728D]">Date, address & call</div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
+                {isHi ? "घर का रास्ता" : "Home Guide"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">
+                {isHi ? "तारीख, पता व कॉल" : "Date, address & call"}
+              </div>
             </div>
           </button>
 
@@ -528,11 +560,15 @@ export function SeniorHome({
             className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#0F766E] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
           >
             <div className="w-10 h-10 rounded-xl bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center">
-              <Wind className="h-5 w-5" />
+              <Wind className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Calm Breathing</div>
-              <div className="text-[11px] font-semibold text-[#5B728D]">Relax before sleep</div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
+                {isHi ? "शांत श्वास" : "Calm Breathing"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">
+                {isHi ? "नींद से पहले आराम" : "Relax before sleep"}
+              </div>
             </div>
           </button>
         </div>
@@ -541,7 +577,7 @@ export function SeniorHome({
         {(store.voicePostcards || []).length > 0 && (
           <div className="rounded-3xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 sm:p-5 space-y-2.5">
             <div className="text-xs font-black uppercase tracking-wider text-[#0369A1]">
-              Family Voice Postcards
+              {isHi ? "परिवार के संदेश" : "Family Voice Postcards"}
             </div>
             {(store.voicePostcards || []).slice(0, 2).map((vp) => (
               <div
@@ -566,7 +602,8 @@ export function SeniorHome({
                     }}
                     className="h-11 px-4 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer shrink-0"
                   >
-                    <Play className="h-4 w-4" /> Play Wish
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                    {isHi ? "संदेश सुनें" : "Play Wish"}
                   </Button>
                 )}
               </div>

@@ -48,6 +48,7 @@ export function verifySessionSignature(session: ActiveSession): boolean {
 export const SENIOR_ALLOWED_TABS: readonly string[] = [
   "home",
   "games",
+  "yoga",
   "medicines",
   "appointments",
   "family_tree",
@@ -73,6 +74,7 @@ export const SENIOR_ALLOWED_TABS: readonly string[] = [
  */
 export const CAREGIVER_ALLOWED_TABS: readonly string[] = [
   "caregiver",
+  "yoga",
   "medicines",
   "appointments",
   "family",

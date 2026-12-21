@@ -160,6 +160,10 @@ const VoiceAssistantInput = z.object({
       userName: z.string().max(80).optional(),
       userAge: z.string().max(20).optional(),
       userRegion: z.string().max(80).optional(),
+      userTimezone: z.string().max(80).optional(),
+      currentLocalTime: z.string().max(80).optional(),
+      currentLocalDate: z.string().max(80).optional(),
+      currentWeekday: z.string().max(40).optional(),
       medicinesCount: z.number().max(100).optional(),
       pendingMeds: z.string().max(400).optional(),
       routinesCompleted: z.string().max(400).optional(),
@@ -305,6 +309,9 @@ CURRENT LIVE USER CONTEXT:
 - Name: ${context.userName || "Senior"}
 - Age: ${context.userAge || "Not specified"}
 - Region: ${context.userRegion || "India"}
+- Current Live Local Time: ${context.currentLocalTime || new Intl.DateTimeFormat("en-IN", { timeZone: context.userTimezone || "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date())} (${context.userTimezone || "Asia/Kolkata"})
+- Current Live Date & Day: ${context.currentWeekday || new Intl.DateTimeFormat("en-IN", { timeZone: context.userTimezone || "Asia/Kolkata", weekday: "long" }).format(new Date())}, ${context.currentLocalDate || new Intl.DateTimeFormat("en-IN", { timeZone: context.userTimezone || "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" }).format(new Date())}
+- IMPORTANT: When asked the current time, date, or day, ALWAYS report the exact live time and date above clearly and warmly — NEVER say you do not have access to live time!
 - Next Task: ${context.nextTaskSummary || "Check Today's Routine and Reminders"}
 - Reminders: ${context.remindersSummary || "None pending right now"}
 - Medicines: ${context.pendingMeds || "None pending"}

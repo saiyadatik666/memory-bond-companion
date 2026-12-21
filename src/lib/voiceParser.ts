@@ -214,6 +214,139 @@ export function extractTime(text: string): string | null {
 
   return null;
 }
+const RELATIVE_WORD_NUMBERS: Record<string, number> = {
+  ek: 1, "एक": 1, "એક": 1, one: 1, a: 1, an: 1,
+  do: 2, "दो": 2, "બે": 2, two: 2,
+  teen: 3, "तीन": 3, "ત્રણ": 3, three: 3,
+  chaar: 4, char: 4, "चार": 4, "ચાર": 4, four: 4,
+  paanch: 5, panch: 5, "पांच": 5, "पाँच": 5, "પાંચ": 5, five: 5,
+  das: 10, "दस": 10, "દસ": 10, ten: 10,
+  pandrah: 15, "पंद्रह": 15, "પંદર": 15, fifteen: 15,
+  bees: 20, bis: 20, "बीस": 20, "વીસ": 20, twenty: 20,
+  tees: 30, tis: 30, "तीस": 30, "ત્રીસ": 30, thirty: 30,
+};
+
+/**
+ * Parses relative reminder offsets from English, Hindi, Hinglish, and Gujarati text.
+ * Supports examples like: "1 मिनट बाद", "मुझे 1 मिनट बाद याद दिलाना खाना खाना",
+ * "10 minute baad", "in 2 minutes", "1 ghante baad", "आधा घंटा बाद", "10 मिनट".
+ */
+export function parseRelativeOffsetMinutes(text: string): number | null {
+  const norm = normalizeNumerals(text).toLowerCase();
+
+  // Half hour phrases
+  if (/(?:आधा\s*घंटा|आधे\s*घंटे|aadha\s*ghanta|half\s*(?:an\s*)?hour|અડધો\s*કલાક)/i.test(norm)) {
+    return 30;
+  }
+
+  // Numeric minutes: "in 1 min", "1 मिनट बाद", "10 मिनट", "5 mins later"
+  const mMinNum =
+    norm.match(/(?:in|after|के\s*बाद|અને|પછી)\s*(\d{1,3})\s*(?:minutes|minute|mins|min|मिनट|મિનિટ|মিনিট|मिनिट)/i) ||
+    norm.match(/(\d{1,3})\s*(?:minutes|minute|mins|min|मिनट|મિનિટ|মিনিট|मिनिट)(?:\s*(?:baad|bad|later|mein|me|बाद|के\s*बाद|में|પછી|नंतर|after|in))?/i);
+  if (mMinNum && mMinNum[1]) {
+    const mins = parseInt(mMinNum[1], 10);
+    if (Number.isFinite(mins) && mins >= 1 && mins <= 720) return mins;
+  }
+
+  // Numeric hours: "in 2 hours", "1 घंटे बाद", "2 ghante baad"
+  const mHrNum =
+    norm.match(/(?:in|after|के\s*बाद)\s*(\d{1,2})\s*(?:hours|hour|hrs|hr|घंटे|घंटा|ghante|ghanta|કલાક)/i) ||
+    norm.match(/(\d{1,2})\s*(?:hours|hour|hrs|hr|घंटे|घंटा|ghante|ghanta|કલાક)(?:\s*(?:baad|bad|later|mein|me|बाद|के\s*बाद|में|પછી|after|in))?/i);
+  if (mHrNum && mHrNum[1]) {
+    const hrs = parseInt(mHrNum[1], 10);
+    if (Number.isFinite(hrs) && hrs >= 1 && hrs <= 24) return hrs * 60;
+  }
+
+  // Word numbers before minute/hour ("एक मिनट बाद", "das minute baad", "one hour")
+  for (const [word, val] of Object.entries(RELATIVE_WORD_NUMBERS)) {
+    const minRe = new RegExp(`(?:^|\\s)${word}\\s*(?:minutes|minute|mins|min|मिनट|મિનિટ)`, "i");
+    if (minRe.test(norm)) return val;
+    const hrRe = new RegExp(`(?:^|\\s)${word}\\s*(?:hours|hour|hrs|hr|घंटे|घंटा|ghante|ghanta|કલાક)`, "i");
+    if (hrRe.test(norm)) return val * 60;
+  }
+
+  return null;
+}
+
+export interface SmartReminderDraft {
+  title: string;
+  time: string;
+  date: string | null;
+  repeat: "none" | "daily" | "weekly";
+  type: Extract<VoiceIntent, { type: "CREATE_REMINDER" }>["reminderType"];
+  offsetMinutes: number | null;
+  usedFallbackTime: boolean;
+}
+
+/**
+ * Cleanly parses free-form reminder text ("मुझे 1 मिनट बाद याद दिलाना खाना खाना")
+ * using exact current time for relative offsets instead of defaulting to 09:00 AM daily.
+ */
+export function parseSmartReminderInput(rawText: string, now: Date = new Date()): SmartReminderDraft {
+  const norm = normalizeNumerals(rawText).trim();
+  const lower = norm.toLowerCase();
+
+  const offsetMinutes = parseRelativeOffsetMinutes(norm);
+  let targetDateObj = now;
+  let time = "";
+  let date: string | null = null;
+  let repeat: "none" | "daily" | "weekly" = "none";
+  let usedFallbackTime = false;
+
+  if (offsetMinutes !== null) {
+    targetDateObj = new Date(now.getTime() + offsetMinutes * 60000);
+    time = `${String(targetDateObj.getHours()).padStart(2, "0")}:${String(targetDateObj.getMinutes()).padStart(2, "0")}`;
+    date = `${targetDateObj.getFullYear()}-${String(targetDateObj.getMonth() + 1).padStart(2, "0")}-${String(targetDateObj.getDate()).padStart(2, "0")}`;
+    repeat = "none";
+  } else {
+    const explicit = extractExplicitTime(norm);
+    const isTomorrow = /(?:tomorrow|kal|कल|काल|কাইলৈ|કાલે)/i.test(lower);
+    const isDaily = /(?:every day|everyday|daily|har roz|har din|हर रोज़|हर दिन|हर रोज|दररोज)/i.test(lower);
+    repeat = isDaily ? "daily" : "none";
+
+    if (explicit) {
+      time = explicit;
+      date = isDaily ? null : isTomorrow ? getLocalTomorrowDateString() : getLocalTodayDateString();
+    } else {
+      // Honest near-future default (now + 15 min, one-shot today) instead of hardcoded 9:00 AM daily!
+      targetDateObj = new Date(now.getTime() + 15 * 60000);
+      time = `${String(targetDateObj.getHours()).padStart(2, "0")}:${String(targetDateObj.getMinutes()).padStart(2, "0")}`;
+      date = isDaily ? null : isTomorrow ? getLocalTomorrowDateString() : getLocalTodayDateString();
+      usedFallbackTime = true;
+    }
+  }
+
+  // Classify type
+  let type: SmartReminderDraft["type"] = "custom";
+  if (/(?:medicine|dawa|dawai|pill|tablet|दवा|दवाई|गोली|દવા)/i.test(lower)) type = "medicine";
+  else if (/(?:water|pani|paani|पानी|પાણી|drink)/i.test(lower)) type = "hydration";
+  else if (/(?:khana|खाना|meal|lunch|dinner|breakfast|नाश्ता|भोजन|જમવું)/i.test(lower)) type = "meal";
+  else if (/(?:walk|tahal|टहल|सैर|yoga|योग|exercise|व्यायाम)/i.test(lower)) type = "walking";
+  else if (/(?:call|phone|फोन|फ़ोन|beti|beta|daughter|son|बेटी|बेटे)/i.test(lower)) type = "family_call";
+  else if (/(?:doctor|clinic|hospital|डॉक्टर|अपॉइंटमेंट|appointment)/i.test(lower)) type = "appointment";
+  else if (/(?:plant|paudh|पौध|tulsi|तुलसी)/i.test(lower)) type = "routine";
+  else if (/(?:shop|market|buy|सब्जी|बाज़ार|बाजार)/i.test(lower)) type = "shopping";
+
+  // Clean out filler/time/trigger phrases while preserving Hindi/Gujarati/English task text
+  const cleanedTitle = norm
+    .replace(/^(please\s+|मुझे\s+|मुझको\s+|मेरा\s+|मेरी\s+|mujhe\s+)/i, "")
+    .replace(/(?:in|after|के\s*बाद)\s*\d{1,3}\s*(?:minutes|minute|mins|min|hours|hour|hr|hrs|मिनट|घंटे|घंटा|મિનિટ|કલાક)\s*/gi, " ")
+    .replace(/\d{1,3}\s*(?:minutes|minute|mins|min|hours|hour|hr|hrs|मिनट|घंटे|घंटा|મિનિટ|કલાક)(?:\s*(?:baad|bad|later|mein|me|बाद|के\s*बाद|में|પછી))?\s*/gi, " ")
+    .replace(/(?:remind me to|set a reminder for|reminder for|remind me|yaad dila dena|yaad dilana|yaad dilao|याद दिला देना|याद दिलाना|याद दिलाओ|याद दिला दो|रिमाइंडर लगा दो|रिमाइंडर सेट करो|रिमाइंडर)\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return {
+    title: cleanedTitle.length >= 2 ? cleanedTitle : norm,
+    time,
+    date,
+    repeat,
+    type,
+    offsetMinutes,
+    usedFallbackTime,
+  };
+}
+
 /**
  * Extracts explicit time mentioned by user.
  * Returns null if no explicit time was spoken (preventing silent arbitrary defaulting).
@@ -222,21 +355,10 @@ export function extractExplicitTime(text: string): string | null {
   const norm = normalizeNumerals(text);
   const t = norm.toLowerCase();
 
-  // Relative offset: "in 30 minutes", "in 15 mins", "30 minute baad"
-  const mRelMin = t.match(/(?:in|after|के बाद)\s*(\d+)\s*(?:minutes|minute|mins|min|मिनट)/i) ||
-                  t.match(/(\d+)\s*(?:minutes|minute|mins|min|मिनट)\s*(?:in|after|बाद)/i);
-  if (mRelMin && mRelMin[1]) {
-    const minsToAdd = parseInt(mRelMin[1], 10);
-    const target = new Date(Date.now() + minsToAdd * 60000);
-    return `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
-  }
-
-  // Relative offset: "after 2 hours", "in 2 hours", "2 ghante baad"
-  const mRelHour = t.match(/(?:in|after|के बाद)\s*(\d+)\s*(?:hours|hour|hr|hrs|घंटे|घंटा)/i) ||
-                   t.match(/(\d+)\s*(?:hours|hour|hr|hrs|घंटे|घंटा)\s*(?:in|after|बाद)/i);
-  if (mRelHour && mRelHour[1]) {
-    const hoursToAdd = parseInt(mRelHour[1], 10);
-    const target = new Date(Date.now() + hoursToAdd * 3600000);
+  // Relative offset (handles Hindi, English, Hinglish, Gujarati + word numerals)
+  const relMins = parseRelativeOffsetMinutes(text);
+  if (relMins !== null) {
+    const target = new Date(Date.now() + relMins * 60000);
     return `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
   }
 
@@ -1444,18 +1566,24 @@ export function parseVoiceIntent(
       reminderType = "appointment";
     }
 
+    // Check if relative offset was spoken ("1 मिनट बाद" -> exact one-shot date+time, clean title!)
+    const relOffset = parseRelativeOffsetMinutes(text);
+    const effectiveRepeat: "none" | "daily" | "weekly" | "interval" = relOffset !== null ? "none" : repeat;
+    const effectiveReminderDate = relOffset !== null
+      ? (() => {
+          const td = new Date(Date.now() + relOffset * 60000);
+          return `${td.getFullYear()}-${String(td.getMonth() + 1).padStart(2, "0")}-${String(td.getDate()).padStart(2, "0")}`;
+        })()
+      : reminderDate;
+
     // If not categorized by specific phrase, extract stripped title
     if (!cleanTitle) {
-      let rawClean = text
-        .replace(/^(please\s+)?(remind me to|set a reminder for|reminder for|remind me|don't let me forget to|don't let me forget|dont let me forget to|dont let me forget)\s*/i, "")
-        .replace(/(?:kal|tomorrow|today|tonight|subah|shaam|raat|dopahar|morning|evening|afternoon|night|every day|everyday|daily|every morning|every evening)\s*/gi, "")
-        .replace(/(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|baje|बजे|o'clock)?\s*/gi, "")
-        .replace(/\b(mujhe|ko|ka|ki|ke|liye|hai|h|laga do|lagao|set karo|yaad dila dena|yaad dilana|yaad dilao|याद दिलाना|याद दिलाओ|याद दिला देना|रिमाइंडर लगा दो)\b/gi, "")
-        .replace(/^to\s+/i, "")
-        .trim();
-
-      if (rawClean.length >= 2) {
-        cleanTitle = rawClean.charAt(0).toUpperCase() + rawClean.slice(1);
+      const smartDraft = parseSmartReminderInput(text);
+      if (smartDraft.title && smartDraft.title.length >= 2) {
+        cleanTitle = smartDraft.title;
+        if (reminderType === "custom" && smartDraft.type !== "custom") {
+          reminderType = smartDraft.type;
+        }
       }
     }
 
@@ -1506,8 +1634,8 @@ export function parseVoiceIntent(
         id: "",
         title: cleanTitle,
         time: effectiveTime,
-        date: reminderDate,
-        repeat: (repeat === "interval" ? "none" : repeat) as "none" | "daily" | "weekly",
+        date: effectiveReminderDate,
+        repeat: (effectiveRepeat === "interval" ? "none" : effectiveRepeat) as "none" | "daily" | "weekly",
         type: reminderType,
         notes: extractedNotes || null,
         active: true,
@@ -1519,8 +1647,8 @@ export function parseVoiceIntent(
       type: "CREATE_REMINDER",
       title: cleanTitle,
       time: effectiveTime,
-      date: reminderDate,
-      repeat,
+      date: effectiveReminderDate,
+      repeat: effectiveRepeat,
       notes: extractedNotes || undefined,
       reminderType,
       needsTime: false,

@@ -1544,16 +1544,26 @@ export function SeniorNerAccessibilityView({
                     : "Optional Offline City References (Fallback — verify online):"}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {OFFLINE_CITY_REFERENCES.map((city) => (
-                    <button
-                      key={city.city}
-                      type="button"
-                      onClick={() => handleSelectSearchLocation(city)}
-                      className="min-h-9 px-3 py-1 rounded-full bg-white border border-rose-300 text-xs font-bold text-slate-800 hover:bg-amber-50 cursor-pointer"
-                    >
-                      {city.city}, {city.state}
-                    </button>
-                  ))}
+                  {(() => {
+                    const needle = searchLocationQuery.trim().toLowerCase();
+                    const matches = OFFLINE_CITY_REFERENCES.filter(
+                      (c) =>
+                        !needle ||
+                        c.city.toLowerCase().includes(needle) ||
+                        c.state.toLowerCase().includes(needle)
+                    );
+                    const list = matches.length > 0 ? matches : OFFLINE_CITY_REFERENCES.slice(0, 8);
+                    return list.map((city) => (
+                      <button
+                        key={city.city}
+                        type="button"
+                        onClick={() => handleSelectSearchLocation(city)}
+                        className="min-h-9 px-3 py-1 rounded-full bg-white border border-rose-300 text-xs font-bold text-slate-800 hover:bg-amber-50 cursor-pointer"
+                      >
+                        {city.city}, {city.state}
+                      </button>
+                    ));
+                  })()}
                 </div>
               </div>
             </div>

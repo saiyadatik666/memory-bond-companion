@@ -364,6 +364,126 @@ async function run() {
     }
   });
 
+  // -------------------------------------------------------------------------
+  // 10. Live Time AI Query (Screenshot 2 regression test!)
+  // -------------------------------------------------------------------------
+  const voiceIntel = await import("./src/lib/voiceIntelligence");
+  const voiceParser = await import("./src/lib/voiceParser");
+  const storeMod = await import("./src/lib/memoryBondStore");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  await test("Voice AI answers Hindi 'अभी टाइम कितना हुआ है' with real live clock time", () => {
+    const q = "मुझे पता नहीं है कि अभी टाइम कितना हुआ है और मुझे टाइम देखना नहीं आता क्या तुम बता सकते हो अभी टाइम कितना हुआ है";
+    const ans = voiceIntel.evaluateDateTimeQuery(q, "hi");
+    assert.ok(ans && ans.length > 8, `Expected live time answer, got: ${ans}`);
+    assert.ok(!ans.includes("उपलब्ध नहीं"), `Must never say time unavailable: ${ans}`);
+    assert.ok(ans.includes("बजकर"), `Expected Hindi time phrasing: ${ans}`);
+  });
+
+  await test("Voice AI answers city timezone query (London) with live clock time", () => {
+    const ans = voiceIntel.evaluateDateTimeQuery("What time is it in London?", "en");
+    assert.ok(ans && ans.includes("London") && ans.includes("Europe/London"), `Unexpected answer: ${ans}`);
+  });
+
+  // -------------------------------------------------------------------------
+  // 11. Relative-time Smart Reminders (Screenshots 3 & 4 regression tests!)
+  // -------------------------------------------------------------------------
+  await test("'मुझे 1 मिनट बाद याद दिलाना खाना खाना' schedules +1 min one-shot, NOT 09:00 daily", () => {
+    const base = new Date(2026, 11, 21, 22, 8, 0);
+    const parsed = voiceParser.parseSmartReminderInput("मुझे 1 मिनट बाद याद दिलाना खाना खाना", base);
+    assert.equal(parsed.offsetMinutes, 1);
+    assert.equal(parsed.time, "22:09");
+    assert.equal(parsed.date, "2026-12-21");
+    assert.equal(parsed.repeat, "none");
+    assert.equal(parsed.type, "meal");
+    assert.ok(parsed.title.includes("खाना"), `Expected clean meal title, got: ${parsed.title}`);
+  });
+
+  await test("'हेलो मेरे से बात करो 10 मिनट' schedules +10 min one-shot, NOT 09:00 daily", () => {
+    const base = new Date(2026, 11, 21, 22, 8, 0);
+    const parsed = voiceParser.parseSmartReminderInput("हेलो मेरे से बात करो 10 मिनट", base);
+    assert.equal(parsed.offsetMinutes, 10);
+    assert.equal(parsed.time, "22:18");
+    assert.equal(parsed.repeat, "none");
+  });
+
+  await test("'आधा घंटा बाद पानी पीना' schedules +30 min hydration reminder", () => {
+    const base = new Date(2026, 11, 21, 10, 0, 0);
+    const parsed = voiceParser.parseSmartReminderInput("आधा घंटा बाद पानी पीना", base);
+    assert.equal(parsed.offsetMinutes, 30);
+    assert.equal(parsed.time, "10:30");
+    assert.equal(parsed.type, "hydration");
+  });
+
+  // -------------------------------------------------------------------------
+  // 12. Multi-provider geocoding fallback for Indore (Screenshot 1 regression!)
+  // -------------------------------------------------------------------------
+  await test("searchLocationsWithStatus falls back to Open-Meteo when Nominatim fails on Indore", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url: RequestInfo | URL) => {
+      const s = String(url);
+      if (s.includes("nominatim.openstreetmap.org")) {
+        throw new Error("Simulated Nominatim block");
+      }
+      if (s.includes("geocoding-api.open-meteo.com")) {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [
+              {
+                id: 1269743,
+                name: "Indore",
+                admin1: "Madhya Pradesh",
+                country: "India",
+                country_code: "IN",
+                latitude: 22.7196,
+                longitude: 75.8577,
+              },
+            ],
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${s}`);
+    };
+    try {
+      const res = await mapSvc.searchLocationsWithStatus("indore");
+      assert.equal(res.status, "ok");
+      assert.equal(res.source, "live_openmeteo");
+      assert.equal(res.results[0].city, "Indore");
+      assert.equal(res.results[0].state, "Madhya Pradesh");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("OFFLINE_CITY_REFERENCES includes Indore and all 8 NER capitals", () => {
+    const cities = mapSvc.OFFLINE_CITY_REFERENCES.map((c) => c.city);
+    for (const required of ["Indore", "Ahmedabad", "Guwahati", "Shillong", "Imphal", "Aizawl", "Kohima", "Agartala", "Gangtok", "Itanagar"]) {
+      assert.ok(cities.includes(required), `Missing offline city reference: ${required}`);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 13. Family portrait assets (no broken neon 'hello' sign!) & Yoga access
+  // -------------------------------------------------------------------------
+  await test("Family contacts use real local portraits with zero neon hello URL", () => {
+    const contacts = storeMod.DEMO_EMERGENCY_CONTACTS;
+    for (const c of contacts) {
+      assert.ok(!c.photo_url?.includes("photo-1543332164"), `Broken neon hello photo still referenced by ${c.name}`);
+    }
+    for (const fname of ["sunita.jpg", "rahul.jpg", "aarav.jpg", "dr_barua.jpg"]) {
+      const fp = path.join(process.cwd(), "public", "images", "family", fname);
+      assert.ok(fs.existsSync(fp) && fs.statSync(fp).size > 50_000, `Missing or tiny portrait file: ${fp}`);
+    }
+  });
+
+  await test("Yoga tab authorized for both Senior and Caregiver with demo exercises", () => {
+    assert.equal(auth.isTabAuthorized("senior", "yoga"), true);
+    assert.equal(auth.isTabAuthorized("caregiver", "yoga"), true);
+    assert.ok(storeMod.DEMO_YOGA_EXERCISES.length >= 4);
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

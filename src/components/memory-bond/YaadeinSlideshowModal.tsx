@@ -12,6 +12,11 @@ interface SlideItem {
   note: string;
 }
 
+/**
+ * Calm Reminiscence Slideshow ("Yaadein").
+ * Uses verified local bundled photography + real family contacts (never broken external neon images),
+ * full Hindi/Gujarati/English copy, keyboard arrows/space/escape, large typography, and gentle optional tone.
+ */
 export function YaadeinSlideshowModal({
   isOpen,
   onClose,
@@ -22,6 +27,9 @@ export function YaadeinSlideshowModal({
   store: MemoryBondStore;
 }) {
   const { speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
+  const isGu = lang === "gu";
+
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [musicOn, setMusicOn] = useState(false);
@@ -31,49 +39,61 @@ export function YaadeinSlideshowModal({
 
   const slides: SlideItem[] = useMemo(() => {
     const items: SlideItem[] = [];
-    for (const c of (store.contacts || []).slice(0, 3)) {
+    for (const c of (store.contacts || []).slice(0, 4)) {
       if (c.photo_url) {
         items.push({
           title: c.name,
           subtitle: c.relationship,
           image: c.photo_url,
-          note: c.voice_memory || `${c.name} (${c.relationship}) sends warm love today.`,
+          note:
+            c.voice_memory ||
+            (isHi
+              ? `${c.name} (${c.relationship}) आपके परिवार का स्नेही हिस्सा हैं।`
+              : `${c.name} (${c.relationship}) sends warm wishes today.`),
         });
       }
     }
-    for (const j of (store.journal || []).slice(0, 3)) {
-      items.push({
-        title: j.title,
-        subtitle: j.entry_date,
-        image: j.media_url || "/images/family_memory_hero.jpg",
-        note: j.body,
-      });
-    }
-    const culturalDefaults: SlideItem[] = [
+
+    const curatedLocalSlides: SlideItem[] = [
       {
-        title: "Rongali Bihu Celebration",
-        subtitle: "Assam Heritage",
+        title: isHi ? "रंगाली बिहू उत्सव" : isGu ? "રંગાલી બિહુ ઉત્સવ" : "Rongali Bihu Celebration",
+        subtitle: isHi ? "असम की धरोहर" : "Assam Heritage",
         image: "/images/cultural/bihu_dance.jpg",
-        note: "Spring festival filled with joyful Bihu songs, dhol beats, and family warmth.",
+        note: isHi
+          ? "वसंत ऋतु का यह त्योहार ढोल की मधुर थाप, गीत और अपनों की मुस्कान से भरा होता है।"
+          : "Spring festival filled with joyful Bihu songs, dhol beats, and family warmth.",
       },
       {
-        title: "Morning Tea Gardens",
-        subtitle: "Assam Hills",
+        title: isHi ? "चाय बागानों की सुबह" : isGu ? "ચાના બગીચાની સવાર" : "Morning Tea Gardens",
+        subtitle: isHi ? "असम की हरियाली" : "Assam Hills",
         image: "/images/cultural/assam_tea.jpg",
-        note: "Peaceful green tea gardens bathed in soft morning light.",
+        note: isHi
+          ? "सुबह की सुनहरी धूप में हरे-भरे चाय बागानों की शांति मन को हल्का करती है।"
+          : "Peaceful green tea gardens bathed in soft morning light.",
       },
       {
-        title: "Warm Festival Lamps",
-        subtitle: "India",
+        title: isHi ? "दीयों की जगमगाहट" : isGu ? "દીવડાની રોશની" : "Warm Festival Lamps",
+        subtitle: isHi ? "भारत की परंपरा" : "India",
         image: "/images/cultural/diwali_lamps.jpg",
-        note: "Glowing clay diyas celebrating togetherness, peace, and cherished stories.",
+        note: isHi
+          ? "मिट्टी के दीयों की गर्म रोशनी साथ, शांति और प्यारी यादों का प्रतीक है।"
+          : "Glowing clay diyas celebrating togetherness, peace, and cherished stories.",
+      },
+      {
+        title: isHi ? "हिमालय की शांत सुबह" : isGu ? "હિમાલયની શાંત સવાર" : "Calm Himalayan Morning",
+        subtitle: isHi ? "सिक्किम" : "Sikkim",
+        image: "/images/cultural/sikkim_himalaya.jpg",
+        note: isHi
+          ? "ऊँचे पर्वतों की शांत हवा और नीला आकाश गहरे सुकून का अनुभव देते हैं।"
+          : "Crisp mountain air and serene blue skies bringing quiet peace.",
       },
     ];
-    for (const d of culturalDefaults) {
-      if (items.length < 6) items.push(d);
+
+    for (const s of curatedLocalSlides) {
+      if (items.length < 7) items.push(s);
     }
     return items;
-  }, [store.contacts, store.journal]);
+  }, [store.contacts, isHi, isGu]);
 
   const stopAmbientMusic = () => {
     for (const osc of oscNodesRef.current) {
@@ -100,11 +120,9 @@ export function YaadeinSlideshowModal({
       const ctx = new Ctx();
       audioCtxRef.current = ctx;
       const gain = ctx.createGain();
-      gain.gain.value = 0.03;
+      gain.gain.value = 0.025;
       gain.connect(ctx.destination);
-      // Warm calm fifth drone (C4 + G4)
-      const freqs = [261.63, 392.0];
-      const nodes: OscillatorNode[] = freqs.map((f) => {
+      const nodes: OscillatorNode[] = [261.63, 392.0].map((f) => {
         const osc = ctx.createOscillator();
         osc.type = "sine";
         osc.frequency.value = f;
@@ -128,6 +146,12 @@ export function YaadeinSlideshowModal({
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") setIndex((i) => (i + 1) % Math.max(1, slides.length));
+      else if (e.key === "ArrowLeft") setIndex((i) => (i - 1 + Math.max(1, slides.length)) % Math.max(1, slides.length));
+      else if (e.key === " ") {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -135,13 +159,13 @@ export function YaadeinSlideshowModal({
       stopAmbientMusic();
       stopSpeaking();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, slides.length]);
 
   useEffect(() => {
     if (!isOpen || !playing || slides.length <= 1) return;
     const timer = setInterval(() => {
       setIndex((i) => (i + 1) % slides.length);
-    }, 7000);
+    }, 7500);
     return () => clearInterval(timer);
   }, [isOpen, playing, slides.length]);
 
@@ -150,32 +174,32 @@ export function YaadeinSlideshowModal({
 
   const readSlideAloud = () => {
     stopSpeaking();
-    speakText(`${current.title}. ${current.note}`, speechLocale || "en-IN");
+    speakText(`${current.title}. ${current.note}`, speechLocale || (isHi ? "hi-IN" : "en-IN"));
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Yaadein Evening Audio Slideshow"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F243E]/85 p-3 sm:p-5 backdrop-blur-md"
+      aria-label={isHi ? "यादें स्लाइडशो" : "Yaadein Memory Slideshow"}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F243E]/85 p-2 sm:p-5 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-3xl bg-white border border-[#E2EAF5] shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-3xl rounded-[28px] bg-white border-2 border-[#E2EAF5] shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E8EEF5]">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-[#E8EEF5]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#FEF3C7] text-[#92400E] flex items-center justify-center">
-              <Heart className="h-5 w-5" />
+            <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#92400E] flex items-center justify-center shrink-0">
+              <Heart className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-black text-base text-[#0F243E]">
-                {lang === "hi" ? "यादें स्लाइडशो" : lang === "gu" ? "યાદો સ્લાઇડશો" : "Yaadein Memory Slideshow"}
+              <h3 className="font-black text-base sm:text-lg text-[#0F243E]">
+                {isHi ? "यादें स्लाइडशो" : isGu ? "યાદો સ્લાઇડશો" : "Yaadein Memory Slideshow"}
               </h3>
               <p className="text-xs font-semibold text-[#5B728D]">
-                {index + 1} / {slides.length} • Calm Reminiscence
+                {index + 1} / {slides.length} • {isHi ? "शांत यादें व तस्वीरें" : "Calm Reminiscence"}
               </p>
             </div>
           </div>
@@ -183,40 +207,61 @@ export function YaadeinSlideshowModal({
             <button
               type="button"
               onClick={toggleMusic}
-              className={`h-10 px-3 rounded-full text-xs font-black flex items-center gap-1.5 border cursor-pointer ${
+              className={`h-10 px-3.5 rounded-full text-xs font-black flex items-center gap-1.5 border cursor-pointer ${
                 musicOn
                   ? "bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]"
                   : "bg-[#F4F8FD] border-[#E2EAF5] text-[#486581]"
               }`}
-              aria-label="Toggle calm background tone"
+              aria-pressed={musicOn}
             >
-              {musicOn ? <Music className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              <span className="hidden sm:inline">{musicOn ? "Tone On" : "Soft Tone"}</span>
+              {musicOn ? <Music className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
+              <span className="hidden sm:inline">
+                {musicOn
+                  ? isHi ? "मधुर धुन चालू" : "Tone On"
+                  : isHi ? "हल्की धुन" : "Soft Tone"}
+              </span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close slideshow"
-              className="p-2 rounded-full hover:bg-[#F4F8FD] text-[#5B728D] cursor-pointer"
+              aria-label={isHi ? "बंद करें" : "Close slideshow"}
+              className="min-h-10 min-w-10 rounded-full hover:bg-[#F4F8FD] text-[#5B728D] flex items-center justify-center cursor-pointer"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="relative aspect-[16/10] w-full bg-[#0F243E]">
+        {/* Large Photo Frame with portrait-safe object-top positioning */}
+        <div className="relative h-72 sm:h-[420px] w-full bg-[#0F243E] overflow-hidden">
           <img
+            key={current.image + index}
             src={current.image}
             alt={current.title}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-top"
           />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F243E]/90 via-[#0F243E]/45 to-transparent p-5 sm:p-6 text-white">
-            <span className="text-xs font-bold opacity-90">{current.subtitle}</span>
-            <h4 className="text-2xl font-black mt-0.5">{current.title}</h4>
-            <p className="text-sm font-medium mt-1.5 max-w-xl leading-relaxed opacity-95">
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F243E]/95 via-[#0F243E]/60 to-transparent p-5 sm:p-7 text-white">
+            <span className="text-xs font-black uppercase tracking-wider text-amber-200">{current.subtitle}</span>
+            <h4 className="text-2xl sm:text-3xl font-black mt-0.5">{current.title}</h4>
+            <p className="text-sm sm:text-base font-medium mt-1.5 max-w-2xl leading-relaxed opacity-95">
               {current.note}
             </p>
           </div>
+        </div>
+
+        {/* Slide Indicator Dots */}
+        <div className="flex items-center justify-center gap-2 py-2.5 bg-[#F8FAFD] border-b border-[#E8EEF5]">
+          {slides.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setIndex(idx)}
+              aria-label={`Slide ${idx + 1}`}
+              className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                idx === index % slides.length ? "w-7 bg-[#1E6FD9]" : "w-2.5 bg-[#CBD5E1]"
+              }`}
+            />
+          ))}
         </div>
 
         <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFD]">
@@ -225,27 +270,27 @@ export function YaadeinSlideshowModal({
               type="button"
               variant="outline"
               onClick={() => setIndex((i) => (i - 1 + slides.length) % slides.length)}
-              className="h-12 px-4 rounded-2xl font-bold cursor-pointer"
-              aria-label="Previous memory"
+              className="h-12 px-4 rounded-2xl font-bold cursor-pointer bg-white"
+              aria-label={isHi ? "पिछली तस्वीर" : "Previous memory"}
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </Button>
             <Button
               type="button"
               onClick={() => setPlaying((p) => !p)}
               className="h-12 px-6 rounded-2xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black gap-2 cursor-pointer"
             >
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              {playing ? "Pause" : "Play"}
+              {playing ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
+              {playing ? (isHi ? "रोकें" : "Pause") : (isHi ? "चलाएँ" : "Play")}
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={() => setIndex((i) => (i + 1) % slides.length)}
-              className="h-12 px-4 rounded-2xl font-bold cursor-pointer"
-              aria-label="Next memory"
+              className="h-12 px-4 rounded-2xl font-bold cursor-pointer bg-white"
+              aria-label={isHi ? "अगली तस्वीर" : "Next memory"}
             >
-              <ChevronRight className="h-5 w-5" />
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </Button>
           </div>
 
@@ -255,7 +300,8 @@ export function YaadeinSlideshowModal({
             onClick={readSlideAloud}
             className="h-12 px-5 rounded-2xl border-[#BAE6FD] bg-white text-[#0369A1] font-black gap-2 cursor-pointer"
           >
-            <Volume2 className="h-4 w-4" /> Read Aloud
+            <Volume2 className="h-4 w-4" aria-hidden="true" />
+            {isHi ? "पढ़कर सुनें" : "Read Aloud"}
           </Button>
         </div>
       </div>

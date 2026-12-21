@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { MemoryBondStore, Reminder, Medicine } from "@/lib/memoryBondStore";
 import { MedicinePhotoFlowModal } from "./MedicinePhotoFlowModal";
-import { speakText, startSpeechRecognition, parseVoiceIntent } from "@/lib/voiceParser";
+import { speakText, startSpeechRecognition, parseVoiceIntent, parseSmartReminderInput } from "@/lib/voiceParser";
 import {
   getLocalTodayDateString,
   getLocalTomorrowDateString,
@@ -47,7 +47,9 @@ import { useAppReducedMotion } from "@/lib/motionTokens";
 
 // Memory Bond Reminders Engine — Senior-Friendly Light Theme
 export function RemindersView({ store }: { store: MemoryBondStore }) {
-  const { t, speechLocale } = useI18n();
+  const { t, speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
+  const [aiSavedFeedback, setAiSavedFeedback] = useState<string | null>(null);
   const shouldReduceMotion = useAppReducedMotion(store.profile?.reduced_motion);
 
   // Natural Language AI quick prompt & direct voice input
@@ -132,38 +134,58 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
     }, 10000);
   };
 
-  // Natural Language Fast Add using Central Intent Parser & Reminder Service
+  // Natural Language Fast Add — accurately honors relative offsets ("1 मिनट बाद", "10 min") & never silently dumps 9:00 AM Daily!
   const handleNaturalLanguageSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!naturalInput.trim()) return;
 
     setIsAiProcessing(true);
+    const smartDraft = parseSmartReminderInput(naturalInput, new Date());
     const parsed = parseVoiceIntent(naturalInput, store, speechLocale || "en-IN");
 
-    if (parsed.type === "CREATE_REMINDER") {
-      const result = createVerifiedReminder(store, {
-        title: parsed.title,
-        time: parsed.time,
-        date: parsed.date,
-        repeat: parsed.repeat || (parsed.date ? "none" : "daily"),
-        type: parsed.reminderType,
-        notes: parsed.notes,
-        source: "manual",
-      });
+    let finalTitle = smartDraft.title;
+    let finalTime = smartDraft.time;
+    let finalDate = smartDraft.date;
+    let finalRepeat: Reminder["repeat"] = smartDraft.repeat;
+    let finalType: Reminder["type"] = smartDraft.type;
+    let notesVal: string | null = null;
 
-      if (result.success && result.reminder) {
-        speakText(parsed.confirmationMessage, speechLocale);
-        setActiveTab("all");
-      }
-    } else {
-      createVerifiedReminder(store, {
-        title: naturalInput.trim(),
-        time: "09:00",
-        repeat: "daily",
-        type: "custom",
-        source: "manual",
-      });
-      speakText(`Reminder added for ${naturalInput.trim()}.`, speechLocale);
+    if (parsed.type === "CREATE_REMINDER" && smartDraft.offsetMinutes === null && !parsed.needsTime) {
+      finalTitle = parsed.title;
+      finalTime = parsed.time;
+      finalDate = parsed.date ?? smartDraft.date;
+      finalRepeat = parsed.repeat === "interval" ? "none" : (parsed.repeat || "none");
+      finalType = parsed.reminderType;
+      notesVal = parsed.notes || null;
+    }
+
+    const result = createVerifiedReminder(store, {
+      title: finalTitle,
+      time: finalTime,
+      date: finalDate,
+      repeat: finalRepeat,
+      type: finalType,
+      notes: notesVal,
+      source: isListening ? "voice" : "text",
+    });
+
+    if (result.success && result.reminder) {
+      const displayTime = formatTime12h(finalTime, speechLocale || "en-IN");
+      const msg = smartDraft.offsetMinutes !== null
+        ? isHi
+          ? `सेव हो गया: "${finalTitle}" — ठीक ${smartDraft.offsetMinutes} मिनट बाद (${displayTime})`
+          : `Saved: "${finalTitle}" — in ${smartDraft.offsetMinutes} min (${displayTime})`
+        : smartDraft.usedFallbackTime
+          ? isHi
+            ? `समय स्पष्ट नहीं था, इसलिए "${finalTitle}" अभी से 15 मिनट बाद (${displayTime}) पर सेट किया गया। Edit से बदल सकते हैं।`
+            : `No time specified, so "${finalTitle}" was set 15 min from now (${displayTime}). Tap Edit to adjust.`
+          : isHi
+            ? `सेव हो गया: "${finalTitle}" (${displayTime})`
+            : `Saved: "${finalTitle}" (${displayTime})`;
+      setAiSavedFeedback(msg);
+      speakText(msg, speechLocale);
+      setActiveTab("all");
+      setTimeout(() => setAiSavedFeedback(null), 6000);
     }
 
     setNaturalInput("");
@@ -234,7 +256,9 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
             <Bell className="h-8 w-8 text-primary" /> Smart Reminders Engine
           </h2>
           <p className="text-muted-foreground mt-1 text-base">
-            Natural language reminders for medicines, hydration, walking, market shopping, and doctor visits.
+            {isHi
+              ? "बोलकर या लिखकर समय के साथ रिमाइंडर जोड़ें (जैसे '1 मिनट बाद खाना खाना' या 'कल सुबह 8 बजे दवा')।"
+              : "Natural language reminders for medicines, hydration, meals, walking, and doctor visits."}
           </p>
         </div>
 
@@ -291,6 +315,17 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
           </Button>
         </div>
       </div>
+
+      {aiSavedFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-950 flex items-center gap-2"
+        >
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" aria-hidden="true" />
+          <span>{aiSavedFeedback}</span>
+        </div>
+      )}
 
       {/* SECTION 22: MOBILE DEDICATED REMINDER SECTIONS (Medicines, Hydration, Appointments, Daily Routine) */}
       <div className="flex flex-wrap items-center gap-2">

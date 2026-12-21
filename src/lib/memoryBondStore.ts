@@ -147,6 +147,90 @@ export interface ShiftHandoverNote {
   created_at: string;
 }
 
+export interface YogaExercise {
+  id: string;
+  name: string;
+  name_hi?: string;
+  category: "yoga" | "breathing" | "chair_gym" | "walk";
+  target_count: number;
+  unit: "rounds" | "reps" | "minutes";
+  preferred_time: string;
+  instructions: string;
+  instructions_hi?: string;
+  safety_note: string;
+  safety_note_hi?: string;
+  assigned_by?: string;
+  completed_date?: string | null;
+  completed_count?: number;
+}
+
+export const DEMO_YOGA_EXERCISES: YogaExercise[] = [
+  {
+    id: "yoga-1",
+    name: "Gentle Surya Namaskar",
+    name_hi: "सरल सूर्य नमस्कार",
+    category: "yoga",
+    target_count: 3,
+    unit: "rounds",
+    preferred_time: "07:30",
+    instructions: "Perform slowly with soft breaths. Use wall or chair support whenever helpful.",
+    instructions_hi: "धीमी गहरी साँस के साथ आराम से करें। ज़रूरत लगे तो कुर्सी या दीवार का सहारा लें।",
+    safety_note: "Skip forward bends if you feel dizzy or have back discomfort.",
+    safety_note_hi: "चक्कर आने या कमर दर्द होने पर आगे न झुकें।",
+    assigned_by: "Sunita Sharma",
+    completed_date: null,
+    completed_count: 0,
+  },
+  {
+    id: "yoga-2",
+    name: "Anulom Vilom Breathing",
+    name_hi: "अनुलोम-विलोम प्राणायाम",
+    category: "breathing",
+    target_count: 5,
+    unit: "minutes",
+    preferred_time: "08:00",
+    instructions: "Sit comfortably upright. Gently inhale through one nostril and exhale slowly through the other.",
+    instructions_hi: "आराम से सीधे बैठें। एक नासिका से धीरे साँस लें और दूसरी से शांति से छोड़ें।",
+    safety_note: "Never hold your breath forcefully; keep breathing natural and easy.",
+    safety_note_hi: "साँस जबरदस्ती न रोकें; गति बिल्कुल सहज रखें।",
+    assigned_by: "Sunita Sharma",
+    completed_date: null,
+    completed_count: 0,
+  },
+  {
+    id: "yoga-3",
+    name: "Seated Shoulder & Arm Rolls",
+    name_hi: "कुर्सी पर कंधे व बाँह घुमाएँ",
+    category: "chair_gym",
+    target_count: 8,
+    unit: "reps",
+    preferred_time: "11:00",
+    instructions: "While seated steadily on a chair, roll both shoulders slowly backward and raise arms gently.",
+    instructions_hi: "मज़बूत कुर्सी पर बैठकर दोनों कंधों को धीरे-धीरे पीछे घुमाएँ और हाथ हल्के से ऊपर उठाएँ।",
+    safety_note: "Move only within a comfortable pain-free range.",
+    safety_note_hi: "उतना ही हिलें जितना आरामदायक और बिना दर्द के हो।",
+    assigned_by: "Sunita Sharma",
+    completed_date: null,
+    completed_count: 0,
+  },
+  {
+    id: "yoga-4",
+    name: "Calm Evening Balcony Walk",
+    name_hi: "शाम की शांत सैर (बालकनी/बगीचा)",
+    category: "walk",
+    target_count: 15,
+    unit: "minutes",
+    preferred_time: "17:00",
+    instructions: "Wear comfortable footwear and walk slowly in fresh air with water nearby.",
+    instructions_hi: "आरामदायक चप्पल/जूते पहनकर ताज़ी हवा में धीरे टहलें और पानी पास रखें।",
+    safety_note: "Rest whenever tired; walk with family support if unsteady.",
+    safety_note_hi: "थकान होने पर तुरंत बैठ जाएँ।",
+    assigned_by: "Sunita Sharma",
+    completed_date: null,
+    completed_count: 0,
+  },
+];
+
 export interface CustomCulturalMemory {
   id: string;
   title: string;
@@ -912,8 +996,8 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     priority: 1,
     is_emergency: true,
     active_for_calls: true,
-    photo_url: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=300&auto=format&fit=crop&q=80",
-    voice_memory: "यह सुनीता हैं, आपकी बेटी। वे हर रविवार आपसे मिलने आती हैं और रोज़ शाम 5 बजे फोन करती हैं।",
+    photo_url: "/images/family/sunita.jpg",
+    voice_memory: "यह आपकी बेटी सुनीता हैं। वे हर रविवार घर आती हैं और रोज़ शाम को आपका हालचाल पूछने के लिए फ़ोन करती हैं।",
   },
   {
     id: "em-2",
@@ -924,8 +1008,8 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     priority: 2,
     is_emergency: true,
     active_for_calls: true,
-    photo_url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80",
-    voice_memory: "यह राहुल हैं, आपके बेटे। वे बेंगलुरु में रहते हैं और वीकेंड पर वीडियो कॉल करते हैं।",
+    photo_url: "/images/family/rahul.jpg",
+    voice_memory: "यह आपके बेटे राहुल हैं। वे बेंगलुरु में काम करते हैं और हर सप्ताहांत वीडियो कॉल पर आपसे बातें करते हैं।",
   },
   {
     id: "em-3",
@@ -935,8 +1019,8 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     priority: 3,
     is_emergency: false,
     active_for_calls: false,
-    photo_url: "https://images.unsplash.com/photo-1543332164-6e82f355badc?w=300&auto=format&fit=crop&q=80",
-    voice_memory: "यह आरव है, आपका प्यारा पोता। इसे आपके साथ खेलना बहुत पसंद है।",
+    photo_url: "/images/family/aarav.jpg",
+    voice_memory: "यह आपके पोते आरव हैं। वे रविवार को मिलने आते हैं और स्कूल की कहानियाँ व चित्र आपके साथ साझा करते हैं।",
   },
   {
     id: "em-4",
@@ -947,8 +1031,8 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     priority: 4,
     is_emergency: true,
     active_for_calls: true,
-    photo_url: "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=300&auto=format&fit=crop&q=80",
-    voice_memory: "यह डॉ. दीपेन बरुआ हैं, आपके पारिवारिक डॉक्टर।",
+    photo_url: "/images/family/dr_barua.jpg",
+    voice_memory: "यह डॉ. दीपेन बरुआ हैं — आपके पारिवारिक चिकित्सक, जो नियमित स्वास्थ्य जाँच में आपकी देखभाल करते हैं।",
   },
   {
     id: "em-5",
@@ -1470,11 +1554,34 @@ export function useMemoryBondStore() {
     }
   });
 
-  // Emergency Contacts
+  // Emergency Contacts (auto-upgrades legacy broken Unsplash/neon stock URLs in saved cache!)
   const [contacts, setContacts] = useState<EmergencyContact[]>(() => {
     try {
       const saved = localStorage.getItem(getKey("contacts"));
-      return saved ? JSON.parse(saved) : DEMO_EMERGENCY_CONTACTS;
+      if (!saved) return DEMO_EMERGENCY_CONTACTS;
+      const parsed: EmergencyContact[] = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return DEMO_EMERGENCY_CONTACTS;
+      return parsed.map((c) => {
+        if (c.photo_url?.includes("photo-1543332164-6e82f355badc") || c.id === "em-3" && c.photo_url?.includes("unsplash.com")) {
+          return {
+            ...c,
+            photo_url: "/images/family/aarav.jpg",
+            voice_memory: c.voice_memory?.includes("इसे आपके साथ खेलना")
+              ? "यह आपके पोते आरव हैं। वे रविवार को मिलने आते हैं और स्कूल की कहानियाँ व चित्र आपके साथ साझा करते हैं।"
+              : c.voice_memory,
+          };
+        }
+        if (c.id === "em-1" && c.photo_url?.includes("photo-1573496359142")) {
+          return { ...c, photo_url: "/images/family/sunita.jpg" };
+        }
+        if (c.id === "em-2" && c.photo_url?.includes("photo-1507003211169")) {
+          return { ...c, photo_url: "/images/family/rahul.jpg" };
+        }
+        if (c.id === "em-4" && (c.photo_url?.includes("unsplash.com") || c.photo_url?.includes("w=300"))) {
+          return { ...c, photo_url: "/images/family/dr_barua.jpg" };
+        }
+        return c;
+      });
     } catch {
       return DEMO_EMERGENCY_CONTACTS;
     }
@@ -1727,6 +1834,16 @@ export function useMemoryBondStore() {
     }
   });
 
+  // Caregiver-Assignable Gentle Yoga & Senior Movement
+  const [yogaExercises, setYogaExercises] = useState<YogaExercise[]>(() => {
+    try {
+      const saved = localStorage.getItem(getKey("yoga_exercises"));
+      return saved ? JSON.parse(saved) : DEMO_YOGA_EXERCISES;
+    } catch {
+      return DEMO_YOGA_EXERCISES;
+    }
+  });
+
   // Sync state to LocalStorage
   useEffect(() => {
     try {
@@ -1760,10 +1877,11 @@ export function useMemoryBondStore() {
       localStorage.setItem(getKey("voice_postcards"), JSON.stringify(voicePostcards));
       localStorage.setItem(getKey("handover_notes"), JSON.stringify(handoverNotes));
       localStorage.setItem(getKey("custom_cultural_memories"), JSON.stringify(customCulturalMemories));
+      localStorage.setItem(getKey("yoga_exercises"), JSON.stringify(yogaExercises));
     } catch (e) {
       console.warn("LocalStorage save error:", e);
     }
-  }, [profile, medicines, medicineLogs, reminders, routines, appointments, memoryCues, journal, contacts, sosEvents, gameSessions, notifications, caregiverLinks, routineCalls, socialFeed, clinicalNotes, syncQueue, reminderEscalations, auditLog, hydrationGlasses, hydrationTarget, memoryStories, assignedSeniors, alerts, todaysMood, lastAdaptiveFeedback, healthMeasurements, voicePostcards, handoverNotes, customCulturalMemories]);
+  }, [profile, medicines, medicineLogs, reminders, routines, appointments, memoryCues, journal, contacts, sosEvents, gameSessions, notifications, caregiverLinks, routineCalls, socialFeed, clinicalNotes, syncQueue, reminderEscalations, auditLog, hydrationGlasses, hydrationTarget, memoryStories, assignedSeniors, alerts, todaysMood, lastAdaptiveFeedback, healthMeasurements, voicePostcards, handoverNotes, customCulturalMemories, yogaExercises]);
 
   // Network online/offline listener with automatic sync flush
   useEffect(() => {
@@ -2837,6 +2955,43 @@ export function useMemoryBondStore() {
     setCustomCulturalMemories((prev) => prev.filter((c) => c.id !== id));
   }, []);
 
+  // Gentle Yoga & Caregiver-Assigned Movement actions
+  const addYogaExercise = useCallback((ex: Omit<YogaExercise, "id">) => {
+    const newItem: YogaExercise = {
+      ...ex,
+      id: `yoga-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      completed_date: null,
+      completed_count: 0,
+    };
+    setYogaExercises((prev) => [newItem, ...prev]);
+    return newItem;
+  }, []);
+
+  const deleteYogaExercise = useCallback((id: string) => {
+    setYogaExercises((prev) => prev.filter((y) => y.id !== id));
+  }, []);
+
+  const incrementYogaProgress = useCallback((id: string) => {
+    const today = getLocalDateKey();
+    setYogaExercises((prev) =>
+      prev.map((y) => {
+        if (y.id !== id) return y;
+        const current = y.completed_date === today ? y.completed_count || 0 : 0;
+        return {
+          ...y,
+          completed_date: today,
+          completed_count: Math.min(y.target_count, current + 1),
+        };
+      })
+    );
+  }, []);
+
+  const resetYogaExerciseToday = useCallback((id: string) => {
+    setYogaExercises((prev) =>
+      prev.map((y) => (y.id === id ? { ...y, completed_date: null, completed_count: 0 } : y))
+    );
+  }, []);
+
   // 1-Tap Senior Refill Request to Caregiver
   const requestMedicineRefill = useCallback((medId: string) => {
     const med = medicines.find((m) => m.id === medId);
@@ -3166,6 +3321,13 @@ export function useMemoryBondStore() {
     customCulturalMemories,
     addCustomCulturalMemory,
     deleteCustomCulturalMemory,
+
+    // Caregiver-Assignable Gentle Yoga & Movement
+    yogaExercises,
+    addYogaExercise,
+    deleteYogaExercise,
+    incrementYogaProgress,
+    resetYogaExerciseToday,
 
     // Refill Request & Safety Check-In
     requestMedicineRefill,
