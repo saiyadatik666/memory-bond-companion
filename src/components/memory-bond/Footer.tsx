@@ -207,7 +207,7 @@ export function Footer({
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate("routine")}
+                  onClick={() => onNavigate("garden")}
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium"
                 >
                   <Clock className="h-3.5 w-3.5 text-emerald-500" />

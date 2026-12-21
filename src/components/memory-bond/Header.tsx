@@ -88,6 +88,7 @@ export function Header({
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
     { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
     { id: "routine", label: t("routine") || "Daily Routine", icon: Sun },
+    { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
     { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
     { id: "sos", label: t("sos") || "SOS", icon: AlertOctagon, isAction: true, onAction: onOpenSos, isDanger: true },
     { id: "settings", label: t("settings") || "Settings", icon: Settings },
@@ -102,7 +103,7 @@ export function Header({
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
     { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
     { id: "journal", label: t("journal") || "Memories", icon: Heart },
-    { id: "routine", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
+    { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
     { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
     { id: "sos", label: t("sos") || "SOS", icon: AlertOctagon, isAction: true, onAction: onOpenSos, isDanger: true },
     { id: "settings", label: t("settings") || "Settings", icon: Settings },
@@ -121,7 +122,7 @@ export function Header({
     else if (q.includes("doctor") || q.includes("appoint") || q.includes("clinic")) onNavigate("appointments");
     else if (q.includes("family") || q.includes("photo") || q.includes("tree") || q.includes("parivar") || q.includes("પરિવાર")) onNavigate("family_tree");
     else if (q.includes("remind") || q.includes("routine") || q.includes("dinacharya") || q.includes("દિનચર્યા")) onNavigate("routine");
-    else if (q.includes("garden") || q.includes("plant") || q.includes("bagicha")) onNavigate("routine");
+    else if (q.includes("garden") || q.includes("plant") || q.includes("bagicha")) onNavigate("garden");
     else if (q.includes("cultural") || q.includes("song") || q.includes("festival") || q.includes("garba") || q.includes("bhajan")) onNavigate("cultural");
     else if (q.includes("caregiver") || q.includes("portal") || q.includes("dashboard")) onNavigate(role === "caregiver" ? "caregiver" : "home");
     else if (q.includes("setting") || q.includes("profile") || q.includes("account")) onNavigate("settings");

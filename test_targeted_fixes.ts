@@ -1,0 +1,371 @@
+/**
+ * Isolated unit & integration tests for Memory Bond targeted fixes.
+ * Uses synthetic demo/test data only — never modifies real doses, sends alerts,
+ * calls SOS, publishes, deploys, or touches production storage.
+ *
+ * Run: npx.cmd tsx test_targeted_fixes.ts
+ */
+
+import assert from "node:assert/strict";
+
+// Ensure isolated in-memory globalStorage so tests never touch browser state
+const mockStorage = new Map<string, string>();
+if (typeof (globalThis as any).localStorage === "undefined") {
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => mockStorage.get(k) ?? null,
+    setItem: (k: string, v: string) => { mockStorage.set(k, String(v)); },
+    removeItem: (k: string) => { mockStorage.delete(k); },
+    clear: () => { mockStorage.clear(); },
+  };
+}
+
+let passed = 0;
+let failed = 0;
+
+async function test(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  PASS  ${name}`);
+  } catch (err: any) {
+    failed++;
+    console.error(`  FAIL  ${name}`);
+    console.error(`        ${err?.message || err}`);
+  }
+}
+
+async function run() {
+  console.log("\n=== Memory Bond Targeted Fixes Verification (Isolated Data) ===\n");
+
+  const care = await import("./src/lib/careLogic");
+  const auth = await import("./src/lib/authGuards");
+  const mapSvc = await import("./src/lib/safety/realMapService");
+
+  // -------------------------------------------------------------------------
+  // 1. Medicines: Stock / days remaining / refill banner wording consistency
+  // -------------------------------------------------------------------------
+  await test("Donepezil (4 tablets, 1/day, threshold 6) reports ~4 days, never hardcoded 2-3 days", () => {
+    const donepezil = {
+      id: "t-med-donepezil",
+      name: "Donepezil Hydrochloride",
+      dosage: "5 mg",
+      unit: "tablet",
+      stock: 4,
+      daily_usage: 1,
+      refill_threshold: 6,
+      warn_days: 5,
+      times: ["20:30"],
+    };
+    const m = care.getMedicineStockMetrics(donepezil);
+    assert.equal(m.daysRemaining, 4);
+    assert.equal(m.isLowStock, true);
+    assert.equal(m.isOutOfStock, false);
+
+    const banner = care.getLowStockBannerSummary([donepezil], "en");
+    assert.ok(banner.rangeLabel.includes("4"), `Expected '4' in banner range, got: ${banner.rangeLabel}`);
+    assert.ok(!banner.rangeLabel.includes("2–3") && !banner.rangeLabel.includes("2-3"), `Should not say 2-3 days: ${banner.rangeLabel}`);
+    assert.ok(!banner.headline.toLowerCase().includes("notified"), "Must not falsely claim caregiver notified");
+  });
+
+  await test("Mixed low-stock meds (2 days and 4 days) report accurate 2–4 days range", () => {
+    const medA = { id: "a", name: "Med A", stock: 2, daily_usage: 1, refill_threshold: 5, warn_days: 3, times: ["08:00"], unit: "tablet", dosage: "5 mg" };
+    const medB = { id: "b", name: "Med B", stock: 4, daily_usage: 1, refill_threshold: 6, warn_days: 5, times: ["20:30"], unit: "tablet", dosage: "5 mg" };
+    const banner = care.getLowStockBannerSummary([medA, medB], "en");
+    assert.equal(banner.minDays, 2);
+    assert.equal(banner.maxDays, 4);
+    assert.ok(banner.rangeLabel.includes("2") && banner.rangeLabel.includes("4"));
+  });
+
+  await test("Zero stock med reports out-of-stock (0 days) honestly", () => {
+    const med = { id: "z", name: "Empty Med", stock: 0, daily_usage: 1, refill_threshold: 5, warn_days: 3, times: ["08:00"], unit: "tablet", dosage: "10 mg" };
+    const m = care.getMedicineStockMetrics(med);
+    assert.equal(m.daysRemaining, 0);
+    assert.equal(m.isOutOfStock, true);
+    assert.equal(m.isLowStock, true);
+  });
+
+  await test("Schedule mismatch detected when daily_usage disagrees with times.length", () => {
+    const med = { id: "m", name: "Twice Daily Med", stock: 6, daily_usage: 1, refill_threshold: 4, warn_days: 3, times: ["08:00", "20:00"], unit: "tablet", dosage: "5 mg" };
+    const m = care.getMedicineStockMetrics(med);
+    assert.equal(m.scheduleMismatch, true);
+    assert.equal(m.effectiveDailyUsage, 2);
+    assert.equal(m.daysRemaining, 3);
+  });
+
+  // -------------------------------------------------------------------------
+  // 2. Per-scheduled-dose status & duplicate prevention
+  // -------------------------------------------------------------------------
+  await test("Taken morning slot blocks duplicate morning taken without blocking evening slot", () => {
+    const med = {
+      id: "twice-1",
+      name: "Demo BP Tab",
+      dosage: "5 mg",
+      unit: "tablet",
+      stock: 10,
+      daily_usage: 2,
+      refill_threshold: 4,
+      warn_days: 3,
+      times: ["08:30", "20:30"],
+    };
+    const now = new Date(2026, 11, 21, 14, 0, 0); // Local 21 Dec 2026, 14:00
+    const logs = [
+      {
+        id: "l1",
+        medicine_id: "twice-1",
+        scheduled_time: "08:30",
+        dose_date: "2026-12-21",
+        status: "taken" as const,
+        taken_at: new Date(2026, 11, 21, 8, 35, 0).toISOString(),
+      },
+    ];
+    const state = care.getMedicineSlotStatuses(med, logs, now);
+    assert.equal(state.slots.length, 2);
+    assert.equal(state.slots[0].status, "taken");
+    assert.equal(state.slots[1].status, "upcoming");
+    assert.equal(state.allSlotsTaken, false);
+    assert.equal(state.nextPendingSlot, "20:30");
+    assert.equal(care.canRecordDose(med, logs, "08:30", "taken", now), false);
+    assert.equal(care.canRecordDose(med, logs, "20:30", "taken", now), true);
+  });
+
+  await test("Yesterday's taken log does NOT mark today's single dose as taken", () => {
+    const med = {
+      id: "daily-1",
+      name: "Demo Morning Tab",
+      dosage: "5 mg",
+      unit: "tablet",
+      stock: 10,
+      daily_usage: 1,
+      refill_threshold: 4,
+      warn_days: 3,
+      times: ["08:30"],
+    };
+    const now = new Date(2026, 11, 21, 9, 0, 0);
+    const logs = [
+      {
+        id: "ly",
+        medicine_id: "daily-1",
+        scheduled_time: "08:30",
+        dose_date: "2026-12-20",
+        status: "taken" as const,
+        taken_at: new Date(2026, 11, 20, 8, 35, 0).toISOString(),
+      },
+    ];
+    const state = care.getMedicineSlotStatuses(med, logs, now);
+    assert.equal(state.allSlotsTaken, false);
+    assert.equal(state.nextPendingSlot, "08:30");
+    assert.equal(care.canRecordDose(med, logs, "08:30", "taken", now), true);
+  });
+
+  await test("Single daily dose marked taken disables duplicate Take Medicine", () => {
+    const med = {
+      id: "single-1",
+      name: "Donepezil Demo",
+      dosage: "5 mg",
+      unit: "tablet",
+      stock: 4,
+      daily_usage: 1,
+      refill_threshold: 6,
+      warn_days: 5,
+      times: ["20:30"],
+    };
+    const now = new Date(2026, 11, 21, 20, 45, 0);
+    const logs = [
+      {
+        id: "lt",
+        medicine_id: "single-1",
+        scheduled_time: "20:30",
+        dose_date: "2026-12-21",
+        status: "taken" as const,
+        taken_at: new Date(2026, 11, 21, 20, 32, 0).toISOString(),
+      },
+    ];
+    const state = care.getMedicineSlotStatuses(med, logs, now);
+    assert.equal(state.allSlotsTaken, true);
+    assert.equal(state.nextPendingSlot, null);
+    assert.equal(care.canRecordDose(med, logs, "20:30", "taken", now), false);
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. Missed-dose audit
+  // -------------------------------------------------------------------------
+  await test("Missed-dose audit flags past-due unlogged & missed slots, excludes future & taken", () => {
+    const meds = [
+      { id: "m1", name: "Morning Tab", dosage: "5 mg", unit: "tablet", stock: 10, daily_usage: 1, refill_threshold: 3, warn_days: 3, times: ["08:00"] },
+      { id: "m2", name: "Evening Tab", dosage: "5 mg", unit: "tablet", stock: 10, daily_usage: 1, refill_threshold: 3, warn_days: 3, times: ["20:30"] },
+      { id: "m3", name: "Taken Tab", dosage: "1 tab", unit: "tablet", stock: 10, daily_usage: 1, refill_threshold: 3, warn_days: 3, times: ["09:00"] },
+    ];
+    const now = new Date(2026, 11, 21, 12, 0, 0); // noon
+    const logs = [
+      { id: "l-taken", medicine_id: "m3", scheduled_time: "09:00", dose_date: "2026-12-21", status: "taken" as const, taken_at: new Date(2026, 11, 21, 9, 2, 0).toISOString() },
+    ];
+    const audit = care.getMissedDoseAudit(meds, logs, now);
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].medicineId, "m1");
+    assert.equal(audit[0].auditType, "unlogged_overdue");
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. Prescription defaults safety validation
+  // -------------------------------------------------------------------------
+  await test("New prescription rejects blank dosage, instructions or schedule times", () => {
+    const err1 = care.validateNewMedicineInput({
+      name: "Test Med",
+      dosage: "",
+      stock: 10,
+      dailyUsage: 1,
+      timesStr: "08:30",
+    });
+    assert.ok(err1.valid === false && err1.errors.dosage);
+
+    const err2 = care.validateNewMedicineInput({
+      name: "Test Med",
+      dosage: "5 mg",
+      stock: 10,
+      dailyUsage: 1,
+      timesStr: "invalid",
+    });
+    assert.ok(err2.valid === false && err2.errors.times);
+
+    const ok = care.validateNewMedicineInput({
+      name: "Test Med",
+      dosage: "5 mg",
+      stock: 10,
+      dailyUsage: 1,
+      timesStr: "08:30",
+    });
+    assert.equal(ok.valid, true);
+    assert.deepEqual(ok.parsedTimes, ["08:30"]);
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. Timezone-aware appointments (no auto-complete!)
+  // -------------------------------------------------------------------------
+  await test("Past appointment is marked past_unconfirmed, never auto-completed", () => {
+    const now = new Date(2026, 11, 21, 12, 0, 0);
+    const pastApp = { id: "a1", title: "Old Checkup", kind: "doctor" as const, date: "2026-12-19", time: "10:00", location: "", notes: "" };
+    assert.equal(care.getAppointmentTemporalStatus(pastApp, now), "past_unconfirmed");
+
+    const completedApp = { ...pastApp, status: "completed" as const, completed_at: "2026-12-19T11:00:00Z" };
+    assert.equal(care.getAppointmentTemporalStatus(completedApp, now), "completed");
+
+    const todayFuture = { ...pastApp, date: "2026-12-21", time: "18:00" };
+    assert.equal(care.getAppointmentTemporalStatus(todayFuture, now), "today");
+
+    const futureApp = { ...pastApp, date: "2026-12-25", time: "09:00" };
+    assert.equal(care.getAppointmentTemporalStatus(futureApp, now), "upcoming");
+  });
+
+  await test("Local date parser avoids UTC midnight shift bug", () => {
+    const key = care.getLocalDateKey(new Date(2026, 11, 21, 0, 15, 0));
+    assert.equal(key, "2026-12-21");
+    const dt = care.parseLocalDateTime("2026-12-21", "08:30");
+    assert.equal(dt?.getFullYear(), 2026);
+    assert.equal(dt?.getMonth(), 11);
+    assert.equal(dt?.getDate(), 21);
+    assert.equal(dt?.getHours(), 8);
+    assert.equal(dt?.getMinutes(), 30);
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. Truthful caregiver alert delivery status labels
+  // -------------------------------------------------------------------------
+  await test("Delivery labels never claim delivered without evidence", () => {
+    const local = care.formatDeliveryStatusLabel("local_only", true, "en");
+    const offline = care.formatDeliveryStatusLabel("queued_offline", false, "en");
+    const demo = care.formatDeliveryStatusLabel("demo_simulated", true, "en");
+    assert.ok(!local.toLowerCase().includes("delivered"));
+    assert.ok(offline.toLowerCase().includes("offline") || offline.toLowerCase().includes("queued"));
+    assert.ok(demo.toLowerCase().includes("demo"));
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Route parsing & authorization (Memory Garden, direct Memory Match)
+  // -------------------------------------------------------------------------
+  await test("Route target parser handles parameterized games:card_match and garden tab", () => {
+    assert.deepEqual(care.parseNavigationTarget("games:card_match"), { tab: "games", gameId: "card_match" });
+    assert.deepEqual(care.parseNavigationTarget("garden"), { tab: "garden", gameId: null });
+    assert.deepEqual(care.parseNavigationTarget("routine"), { tab: "routine", gameId: null });
+    assert.equal(auth.isTabAuthorized("senior", "garden"), true);
+    assert.equal(auth.isTabAuthorized("senior", "games:card_match"), true);
+    assert.equal(auth.isTabAuthorized("caregiver", "garden"), true);
+    assert.equal(auth.isTabAuthorized("caregiver", "games:card_match"), false);
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. Travel search: fallback clearly distinguished & no invented Gujarat state
+  // -------------------------------------------------------------------------
+  await test("DEFAULT_SELECTED_LOCATION is explicitly flagged as fallback, not live GPS or user choice", () => {
+    assert.equal(mapSvc.DEFAULT_SELECTED_LOCATION.source, "fallback");
+  });
+
+  await test("parseNominatimPlace does not invent Gujarat when addr.state is missing", () => {
+    const parsed = mapSvc.parseNominatimPlace({
+      place_id: 1,
+      name: "Testville",
+      display_name: "Testville, India",
+      lat: "23.0",
+      lon: "72.5",
+      address: { city: "Testville", country: "India" },
+    });
+    assert.equal(parsed.state, "");
+  });
+
+  await test("searchLocationsWithStatus reports error honestly when fetch rejects (never silent [])", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      throw new Error("Simulated offline network failure");
+    };
+    try {
+      const res = await mapSvc.searchLocationsWithStatus("Ahmedabad");
+      assert.equal(res.status, "error");
+      assert.equal(res.results.length, 0);
+      assert.ok(Boolean(res.errorMessage));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("searchLocationsWithStatus returns Ahmedabad results cleanly when API succeeds", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      ({
+        ok: true,
+        json: async () => [
+          {
+            place_id: 99,
+            name: "Ahmedabad",
+            display_name: "Ahmedabad, Gujarat, India",
+            lat: "23.0225",
+            lon: "72.5714",
+            address: { city: "Ahmedabad", state: "Gujarat", country: "India" },
+          },
+        ],
+      }) as Response;
+    try {
+      const res = await mapSvc.searchLocationsWithStatus("Ahmedabad");
+      assert.equal(res.status, "ok");
+      assert.equal(res.results[0].city, "Ahmedabad");
+      assert.equal(res.results[0].source, "manual");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 9. Dementia-friendly gentle feedback helper
+  // -------------------------------------------------------------------------
+  await test("Gentle feedback helper avoids punitive wording and medical claims", () => {
+    for (const acc of [0, 30, 50, 80, 100]) {
+      const fb = care.getGentleActivityFeedback(acc, "en");
+      assert.ok(!/fail|wrong streak|diagnos|cure|treat|alzheimer/i.test(fb.message));
+      const fbHi = care.getGentleActivityFeedback(acc, "hi");
+      assert.ok(fbHi.message.length > 5);
+    }
+  });
+
+  console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
+  if (failed > 0) process.exit(1);
+}
+
+run();

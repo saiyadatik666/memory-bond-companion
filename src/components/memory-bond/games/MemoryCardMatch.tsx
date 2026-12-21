@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Sparkles, RotateCcw, Award } from "lucide-react";
+import { Sparkles, RotateCcw, Award, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getCulturalCardsForMemoryMatch, type NERState } from "@/lib/nerCulturalRepository";
 import { useI18n } from "@/lib/i18n";
@@ -106,6 +106,7 @@ export function MemoryCardMatch({
   nerState = "all",
   cycleNumber = 1,
   cycleSeed = 0,
+  includePersonalContent = false,
 }: {
   onComplete: (score: number, total: number, extra?: any) => void;
   level?: number;
@@ -113,10 +114,13 @@ export function MemoryCardMatch({
   cycleNumber?: number;
   cycleSeed?: number;
   adaptiveDifficulty?: string;
+  includePersonalContent?: boolean;
 }) {
   const { lang, gameStrings } = useI18n();
+  const isHi = lang === "hi";
   const [cards, setCards] = useState<Card[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  const [hintIndices, setHintIndices] = useState<number[]>([]);
   const [matches, setMatches] = useState<number>(0);
   const [moves, setMoves] = useState<number>(0);
   const [mismatches, setMismatches] = useState<number>(0);
@@ -140,7 +144,9 @@ export function MemoryCardMatch({
     isEvaluatingRef.current = false;
     isSubmittedRef.current = false;
 
-    const cultural = getCulturalCardsForMemoryMatch((nerState as NERState) || "all", pairCount);
+    const cultural = includePersonalContent
+      ? getCulturalCardsForMemoryMatch((nerState as NERState) || "all", pairCount)
+      : [];
     const offset = ((level - 1) * 2 + (cycleNumber - 1) * 3) % Math.max(1, currentTheme.icons.length);
     const rotatedIcons = [...currentTheme.icons.slice(offset), ...currentTheme.icons.slice(0, offset)];
     const activeIcons = cultural.length >= pairCount ? cultural : rotatedIcons.slice(0, pairCount);
@@ -154,6 +160,7 @@ export function MemoryCardMatch({
     deck.sort(() => Math.random() - 0.5);
     setCards(deck);
     setSelected([]);
+    setHintIndices([]);
     setMatches(0);
     setMoves(0);
     setMismatches(0);
@@ -164,7 +171,22 @@ export function MemoryCardMatch({
   useEffect(() => {
     initGame();
     return () => clearAllTimeouts();
-  }, [level, nerState, cycleNumber]);
+  }, [level, nerState, cycleNumber, includePersonalContent]);
+
+  const handleShowHint = () => {
+    const unmatched = cards
+      .map((card, idx) => ({ card, idx }))
+      .filter((x) => !x.card.matched);
+    if (unmatched.length < 2) return;
+    const first = unmatched[0]!;
+    const partner = unmatched.find(
+      (x) => x.idx !== first.idx && x.card.icon === first.card.icon
+    );
+    if (!partner) return;
+    setHintIndices([first.idx, partner.idx]);
+    const ht = setTimeout(() => setHintIndices([]), 2200);
+    timeoutsRef.current.push(ht);
+  };
 
   const handleCardClick = (index: number) => {
     if (isEvaluatingRef.current) return;
@@ -251,12 +273,23 @@ export function MemoryCardMatch({
             {gameStrings?.instructions?.cardMatch || "Tap any two cards to find matching pairs."} ({pairCount} {gameStrings?.pairs || "pairs"}).
           </p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="rounded-xl bg-card px-4 py-2 font-bold shadow-xs">
             {gameStrings?.pairs || "Pairs"}: {matches} / {pairCount}
           </span>
-          <Button variant="outline" onClick={initGame} className="gap-2">
-            <RotateCcw className="h-4 w-4" /> {gameStrings?.reset || "Reset"}
+          {!isCompleted && (
+            <Button
+              variant="outline"
+              onClick={handleShowHint}
+              className="min-h-11 gap-2 font-bold border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer"
+              aria-label={isHi ? "जोड़ी का संकेत दिखाएँ" : "Show a gentle hint for a matching pair"}
+            >
+              <Lightbulb className="h-4 w-4" aria-hidden="true" />
+              {isHi ? "संकेत" : "Hint"}
+            </Button>
+          )}
+          <Button variant="outline" onClick={initGame} className="min-h-11 gap-2 cursor-pointer">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" /> {gameStrings?.reset || "Reset"}
           </Button>
         </div>
       </div>
@@ -284,24 +317,46 @@ export function MemoryCardMatch({
           </Button>
         </motion.div>
       ) : (
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4 max-w-2xl mx-auto">
-          {cards.map((card, idx) => (
-            <motion.button
-              key={card.id}
-              whileHover={card.matched ? undefined : { scale: 1.03 }}
-              whileTap={card.matched ? undefined : { scale: 0.94 }}
-              onClick={() => handleCardClick(idx)}
-              className={`h-24 sm:h-28 rounded-2xl border-2 text-4xl flex items-center justify-center transition-all duration-300 font-sans cursor-pointer ${
-                card.matched
-                  ? "bg-success/20 border-success/40 scale-95 opacity-80"
-                  : card.flipped
-                  ? "bg-card border-primary shadow-md scale-100"
-                  : "bg-primary/15 hover:bg-primary/25 border-primary/30"
-              }`}
-            >
-              {card.flipped || card.matched ? card.icon : "✨"}
-            </motion.button>
-          ))}
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4 max-w-2xl mx-auto" role="group" aria-label={isHi ? "मेमोरी कार्ड ग्रिड" : "Memory matching cards"}>
+          {cards.map((card, idx) => {
+            const isHinted = hintIndices.includes(idx);
+            const revealed = card.flipped || card.matched;
+            return (
+              <motion.button
+                key={card.id}
+                type="button"
+                whileHover={card.matched ? undefined : { scale: 1.03 }}
+                whileTap={card.matched ? undefined : { scale: 0.94 }}
+                onClick={() => handleCardClick(idx)}
+                aria-pressed={revealed}
+                aria-label={
+                  card.matched
+                    ? `${card.name} — ${isHi ? "जोड़ी बन गई" : "matched"}`
+                    : card.flipped
+                      ? `${card.name} — ${isHi ? "खुला कार्ड" : "revealed"}`
+                      : isHinted
+                        ? isHi ? `कार्ड ${idx + 1} — संकेत हाइलाइट` : `Card ${idx + 1} — hint highlighted`
+                        : isHi ? `कार्ड ${idx + 1} — पलटें` : `Card ${idx + 1} — tap to flip`
+                }
+                className={`min-h-24 sm:min-h-28 rounded-2xl border-2 text-4xl flex flex-col items-center justify-center gap-1 transition-all duration-300 font-sans cursor-pointer focus-visible:ring-4 focus-visible:ring-ring ${
+                  card.matched
+                    ? "bg-emerald-50 border-emerald-400 text-emerald-950 scale-95 opacity-90"
+                    : isHinted
+                      ? "bg-amber-50 border-amber-500 ring-4 ring-amber-200 shadow-md"
+                      : card.flipped
+                        ? "bg-card border-primary shadow-md scale-100"
+                        : "bg-primary/15 hover:bg-primary/25 border-primary/40"
+                }`}
+              >
+                <span aria-hidden="true">{revealed ? card.icon : "✨"}</span>
+                {revealed && (
+                  <span className="text-xs font-bold leading-tight text-foreground px-1">
+                    {card.name}
+                  </span>
+                )}
+              </motion.button>
+            );
+          })}
         </div>
       )}
     </div>

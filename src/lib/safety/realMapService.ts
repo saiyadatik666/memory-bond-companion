@@ -35,7 +35,8 @@ export const DEFAULT_INDIA_CENTER: LatLng = {
   lng: 78.9629,
 };
 
-// Default search center for senior citizens (Mahesana, Gujarat, India)
+// Default fallback city reference when no GPS or manual choice exists yet.
+// Explicitly marked source: "fallback" so UI never misleads users that this is live GPS.
 export const DEFAULT_SELECTED_LOCATION: SelectedSearchLocation = {
   name: "Mahesana",
   city: "Mahesana",
@@ -43,9 +44,64 @@ export const DEFAULT_SELECTED_LOCATION: SelectedSearchLocation = {
   country: "India",
   latitude: 23.5979685,
   longitude: 72.3698056,
-  displayName: "Mahesana, Gujarat, India",
-  source: "manual",
+  displayName: "Mahesana, Gujarat, India (Default Fallback)",
+  source: "fallback",
 };
+
+// Clearly labeled offline city references — only offered for explicit user click
+// when live geocoding fails or device is offline.
+export const OFFLINE_CITY_REFERENCES: SelectedSearchLocation[] = [
+  {
+    name: "Ahmedabad",
+    city: "Ahmedabad",
+    state: "Gujarat",
+    country: "India",
+    latitude: 23.0225,
+    longitude: 72.5714,
+    displayName: "Ahmedabad, Gujarat, India (Offline Reference)",
+    source: "fallback",
+  },
+  {
+    name: "Mahesana",
+    city: "Mahesana",
+    state: "Gujarat",
+    country: "India",
+    latitude: 23.5979685,
+    longitude: 72.3698056,
+    displayName: "Mahesana, Gujarat, India (Offline Reference)",
+    source: "fallback",
+  },
+  {
+    name: "Vadodara",
+    city: "Vadodara",
+    state: "Gujarat",
+    country: "India",
+    latitude: 22.3072,
+    longitude: 73.1812,
+    displayName: "Vadodara, Gujarat, India (Offline Reference)",
+    source: "fallback",
+  },
+  {
+    name: "Guwahati",
+    city: "Guwahati",
+    state: "Assam",
+    country: "India",
+    latitude: 26.1445,
+    longitude: 91.7362,
+    displayName: "Guwahati, Assam, India (Offline Reference)",
+    source: "fallback",
+  },
+  {
+    name: "Shillong",
+    city: "Shillong",
+    state: "Meghalaya",
+    country: "India",
+    latitude: 25.5788,
+    longitude: 91.8933,
+    displayName: "Shillong, Meghalaya, India (Offline Reference)",
+    source: "fallback",
+  },
+];
 
 // Regional center alias
 export const DEFAULT_NER_CENTER: LatLng = DEFAULT_INDIA_CENTER;
@@ -148,7 +204,6 @@ export async function searchPlacesNominatim(
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MemoryBond-SafetySystem/1.0",
       },
     });
 
@@ -204,7 +259,7 @@ export function parseNominatimPlace(item: any): SelectedSearchLocation {
     addr.state_district ||
     item.name ||
     item.display_name.split(",")[0].trim();
-  const state = addr.state || "Gujarat";
+  const state = addr.state || "";
   const country = addr.country || "India";
   const name = item.name || city;
 
@@ -221,6 +276,89 @@ export function parseNominatimPlace(item: any): SelectedSearchLocation {
   };
 }
 
+export interface LocationSearchResponse {
+  status: "ok" | "empty" | "error";
+  results: SelectedSearchLocation[];
+  errorMessage?: string;
+  isOffline?: boolean;
+  source: "live_osm";
+}
+
+/**
+ * Searches locations in India with explicit status/error reporting
+ * so UI can show loading, empty, error, retry, and never swallow failures.
+ */
+export async function searchLocationsWithStatus(
+  query: string
+): Promise<LocationSearchResponse> {
+  const cleanQ = sanitizeSearchQuery(query);
+  if (!cleanQ || cleanQ.length < 2) {
+    return { status: "empty", results: [], source: "live_osm" };
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      status: "error",
+      results: [],
+      isOffline: true,
+      errorMessage: "You appear to be offline. Connect to the internet to search live locations, or pick an offline city reference below.",
+      source: "live_osm",
+    };
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+      cleanQ
+    )}&limit=6&addressdetails=1&countrycodes=in`;
+
+    // Note: Do NOT set forbidden User-Agent header in browser fetch.
+    const res = await fetch(url, {
+      headers: { Accept: "application/json" },
+    });
+
+    if (!res.ok) {
+      return {
+        status: "error",
+        results: [],
+        errorMessage:
+          res.status === 429
+            ? "Location search is busy right now (rate limit). Please wait a moment and tap Retry."
+            : `Location service returned status ${res.status}. Please tap Retry or choose an offline city reference.`,
+        source: "live_osm",
+      };
+    }
+
+    const data = await res.json();
+    if (!Array.isArray(data)) {
+      return {
+        status: "error",
+        results: [],
+        errorMessage: "Unexpected response from location service. Please tap Retry.",
+        source: "live_osm",
+      };
+    }
+
+    const results = data
+      .filter((item: any) => isInsideIndia(parseFloat(item.lat), parseFloat(item.lon)))
+      .map(parseNominatimPlace);
+
+    return {
+      status: results.length > 0 ? "ok" : "empty",
+      results,
+      source: "live_osm",
+    };
+  } catch (err: unknown) {
+    console.warn("[RealMap] searchLocationsWithStatus failed:", err);
+    return {
+      status: "error",
+      results: [],
+      errorMessage:
+        "Could not reach the location search service. Check your connection and tap Retry, or pick an offline city reference below.",
+      source: "live_osm",
+    };
+  }
+}
+
 /**
  * Searches locations in India with structured autocomplete results
  * for the manual location search and voice search input.
@@ -228,32 +366,8 @@ export function parseNominatimPlace(item: any): SelectedSearchLocation {
 export async function searchLocationsNominatim(
   query: string
 ): Promise<SelectedSearchLocation[]> {
-  const cleanQ = sanitizeSearchQuery(query);
-  if (!cleanQ || cleanQ.length < 2) return [];
-
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-      cleanQ
-    )}&limit=6&addressdetails=1&countrycodes=in`;
-
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "MemoryBond-SafetySystem/1.0",
-      },
-    });
-
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
-
-    return data
-      .filter((item: any) => isInsideIndia(parseFloat(item.lat), parseFloat(item.lon)))
-      .map(parseNominatimPlace);
-  } catch (err) {
-    console.warn("[RealMap] searchLocationsNominatim failed:", err);
-    return [];
-  }
+  const res = await searchLocationsWithStatus(query);
+  return res.results;
 }
 
 /**
@@ -268,7 +382,6 @@ export async function reverseGeocodeToLocation(
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MemoryBond-SafetySystem/1.0",
       },
     });
     if (!res.ok) return null;
@@ -558,7 +671,6 @@ export async function searchNearbyEmergencyFacilities(
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MemoryBond-SafetySystem/1.0",
       },
     });
 
@@ -747,7 +859,6 @@ export async function searchNearbyHelpServices(
       const res = await fetch(url, {
         headers: {
           Accept: "application/json",
-          "User-Agent": "MemoryBond-NearbyHelpEngine/1.0",
         },
       });
       if (!res.ok) return [];
@@ -894,7 +1005,6 @@ export async function searchNearbyPOIs(
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MemoryBond-NearbyEngine/1.0",
       },
     });
 

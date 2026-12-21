@@ -31,6 +31,7 @@ import {
   detectLanguage,
   extractExplicitTime,
   cleanAIResponse,
+  stopSpeaking,
 } from "@/lib/voiceParser";
 import { conversationalAI } from "@/lib/conversationalAI";
 import {
@@ -63,13 +64,16 @@ export function VoiceAssistantModal({
   onClose,
   store,
   onNavigate,
+  activeTab,
 }: {
   isOpen: boolean;
   onClose: () => void;
   store: MemoryBondStore;
   onNavigate?: (tab: string) => void;
+  activeTab?: string;
 }) {
   const { lang, speechLocale, setLang } = useI18n();
+  const isHi = lang === "hi";
   const shouldReduceMotion = useAppReducedMotion();
 
   // Core Pipeline State
@@ -96,51 +100,13 @@ export function VoiceAssistantModal({
   const isSpeechActiveRef = useRef<boolean>(false);
   const lastActionCompletedRef = useRef<boolean>(false);
   const conversationHistoryRef = useRef<ConversationTurn[]>([]);
+  const sessionGenRef = useRef<number>(0);
+  const lastActiveTabRef = useRef<string | undefined>(activeTab);
 
-  // Keep refs synchronized
-  useEffect(() => {
-    isOpenRef.current = isOpen;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (isOpen) {
-      // Request browser notification permissions so alerts can pop up on device
-      requestNotificationPermission().catch(() => {});
-      setVoiceState("idle");
-      setTranscript("");
-      setErrorMessage(null);
-      setLastCreatedReminder(null);
-      setLastResponseText("");
-      setAiStatusNote(null);
-      lastActionCompletedRef.current = false;
-      // Auto-start listening on open for seamless experience
-      timer = setTimeout(() => {
-        if (isOpenRef.current) {
-          startListening();
-        }
-      }, 300);
-    } else {
-      cleanupAllAudio();
-    }
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
-    voiceStateRef.current = voiceState;
-  }, [voiceState]);
-
-  useEffect(() => {
-    currentLocaleRef.current = currentLocale;
-  }, [currentLocale]);
-
-  useEffect(() => {
-    const loc = speechLocale || "en-IN";
-    setCurrentLocale(loc);
-    currentLocaleRef.current = loc;
-  }, [speechLocale]);
-
-  // Comprehensive Cleanup function
+  // Comprehensive Cleanup function (increments session generation so stale async replies NEVER speak)
   const cleanupAllAudio = useCallback(() => {
+    sessionGenRef.current += 1;
+
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
@@ -163,8 +129,67 @@ export function VoiceAssistantModal({
     }
 
     voiceManager.stopSpeaking();
+    stopSpeaking();
     isSpeechActiveRef.current = false;
   }, []);
+
+  // Keep refs synchronized — NEVER auto-request microphone on open! Only on explicit user tap.
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    if (isOpen) {
+      setVoiceState("idle");
+      setTranscript("");
+      setErrorMessage(null);
+      setLastCreatedReminder(null);
+      setLastResponseText("");
+      setAiStatusNote(null);
+      lastActionCompletedRef.current = false;
+      // Do NOT auto-start listening or prompt mic/notification permissions here.
+    } else {
+      cleanupAllAudio();
+      conversationalAI.resetDialogue();
+    }
+  }, [isOpen, cleanupAllAudio]);
+
+  // Stop speech/recognition immediately if user navigates to another screen
+  useEffect(() => {
+    if (lastActiveTabRef.current !== undefined && activeTab !== lastActiveTabRef.current) {
+      cleanupAllAudio();
+      conversationalAI.resetDialogue();
+      if (isOpenRef.current) {
+        onClose();
+      }
+    }
+    lastActiveTabRef.current = activeTab;
+  }, [activeTab, cleanupAllAudio, onClose]);
+
+  // Escape key closes modal and halts all audio immediately
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        cleanupAllAudio();
+        conversationalAI.resetDialogue();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, cleanupAllAudio, onClose]);
+
+  useEffect(() => {
+    voiceStateRef.current = voiceState;
+  }, [voiceState]);
+
+  useEffect(() => {
+    currentLocaleRef.current = currentLocale;
+  }, [currentLocale]);
+
+  useEffect(() => {
+    const loc = speechLocale || "en-IN";
+    setCurrentLocale(loc);
+    currentLocaleRef.current = loc;
+  }, [speechLocale]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -186,6 +211,7 @@ export function VoiceAssistantModal({
 
     // 1. Cancel any active speech synthesis or old recognition instance
     cleanupAllAudio();
+    const myGen = sessionGenRef.current;
     latestHeardTranscriptRef.current = "";
     setErrorMessage(null);
     setTranscript("");
@@ -193,7 +219,9 @@ export function VoiceAssistantModal({
     if (!SpeechRecognition) {
       setVoiceState("error");
       setErrorMessage(
-        "Speech recognition is not supported in this browser. You can type your request naturally below."
+        isHi
+          ? "इस ब्राउज़र में वॉइस पहचान समर्थित नहीं है। आप नीचे लिखकर पूछ सकते हैं।"
+          : "Speech recognition is not supported in this browser. You can type your request naturally below."
       );
       return;
     }
@@ -208,7 +236,7 @@ export function VoiceAssistantModal({
       recognition.continuous = false;
 
       recognition.onstart = () => {
-        if (!isOpenRef.current) {
+        if (!isOpenRef.current || sessionGenRef.current !== myGen) {
           try { recognition.abort(); } catch {}
           return;
         }
@@ -352,7 +380,9 @@ export function VoiceAssistantModal({
   // -------------------------------------------------------------------------
   // TTS Response Speaker
   // -------------------------------------------------------------------------
-  const speakResponse = (text: string, locale: string, onFinish?: () => void) => {
+  const speakResponse = (text: string, locale: string, myGen: number, onFinish?: () => void) => {
+    if (!isOpenRef.current || sessionGenRef.current !== myGen) return;
+
     const clean = cleanAIResponse(text);
     if (!clean || clean.trim().length === 0) {
       setVoiceState(lastActionCompletedRef.current ? "done" : "idle");
@@ -377,30 +407,25 @@ export function VoiceAssistantModal({
       clean,
       locale,
       () => {
-        // onStart
+        if (!isOpenRef.current || sessionGenRef.current !== myGen) {
+          voiceManager.stopSpeaking();
+          stopSpeaking();
+          return;
+        }
         setVoiceState("responding");
       },
       () => {
-        // onEnd
         isSpeechActiveRef.current = false;
+        if (!isOpenRef.current || sessionGenRef.current !== myGen) return;
         if (onFinish) onFinish();
 
-        // Check if multi-turn dialogue expects user follow-up (e.g. asking for missing time/topic)
-        const dialogueStage = conversationalAI.getDialogueState().stage;
-        if (dialogueStage !== "idle" && isOpenRef.current) {
-          setTimeout(() => {
-            if (isOpenRef.current) {
-              startListening();
-            }
-          }, 350);
-        } else {
-          // Action completed -> stay on DONE; otherwise IDLE
-          setVoiceState(lastActionCompletedRef.current ? "done" : "idle");
-        }
+        // Wait cleanly in idle/done rather than secretly reopening mic after speaking!
+        setVoiceState(lastActionCompletedRef.current ? "done" : "idle");
       },
       (err) => {
         console.warn("[VoiceAssistantModal] TTS playback notice:", err);
         isSpeechActiveRef.current = false;
+        if (!isOpenRef.current || sessionGenRef.current !== myGen) return;
         if (onFinish) onFinish();
         setVoiceState(lastActionCompletedRef.current ? "done" : "idle");
       }
@@ -416,6 +441,7 @@ export function VoiceAssistantModal({
     if (!text) return;
 
     cleanupAllAudio();
+    const myGen = sessionGenRef.current;
     setVoiceState("processing");
     setErrorMessage(null);
     setTranscript(text);
@@ -476,6 +502,10 @@ export function VoiceAssistantModal({
           conversationHistoryRef.current,
           onNavigate
         );
+        // Critical: if user closed modal or navigated while awaiting AI, NEVER speak or mutate UI!
+        if (!isOpenRef.current || sessionGenRef.current !== myGen) {
+          return;
+        }
 
         if (intelResult && intelResult.responseText) {
           finalResponseText = cleanAIResponse(intelResult.responseText);
@@ -532,13 +562,18 @@ export function VoiceAssistantModal({
 
     setLastResponseText(finalResponseText);
 
+    // Double-check modal is still open and session is current before speaking
+    if (!isOpenRef.current || sessionGenRef.current !== myGen) {
+      return;
+    }
+
     lastActionCompletedRef.current = isActionCompleted;
     if (isActionCompleted) {
       setVoiceState("done");
     }
 
     // Speak response cleanly
-    speakResponse(finalResponseText, detectedLocale);
+    speakResponse(finalResponseText, detectedLocale, myGen);
   };
 
   // User cancel handler
@@ -586,6 +621,9 @@ export function VoiceAssistantModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Memory Bond Voice AI"
           onClick={handleExit}
         >
           <motion.div
@@ -633,7 +671,10 @@ export function VoiceAssistantModal({
           <Button
             variant="ghost"
             size="icon"
-            onClick={handleExit}
+            role="dialog"
+          aria-modal="true"
+          aria-label="Memory Bond Voice AI"
+          onClick={handleExit}
             className="rounded-full h-9 w-9 text-muted-foreground hover:text-foreground cursor-pointer"
             title="Close Voice AI"
           >
@@ -721,9 +762,13 @@ export function VoiceAssistantModal({
                 <Mic className="h-9 w-9" />
               </button>
               <div className="space-y-1">
-                <p className="text-base font-bold text-foreground">Tap to speak</p>
+                <p className="text-base font-bold text-foreground">
+                  {isHi ? "बोलने के लिए माइक दबाएँ" : "Tap the microphone to speak"}
+                </p>
                 <p className="text-xs text-muted-foreground max-w-xs">
-                  Say something like: "Remind me tomorrow at 8 AM to water the plants"
+                  {isHi
+                    ? "माइक्रोफ़ोन अनुमति केवल तभी माँगी जाएगी जब आप ऊपर माइक बटन दबाएँगे।"
+                    : "Microphone access is only requested after you tap the microphone button."}
                 </p>
               </div>
             </div>
@@ -889,7 +934,10 @@ export function VoiceAssistantModal({
                 <Mic className="h-4 w-4" /> {voiceState === "done" ? "Ask Another" : "Tap to Speak"}
               </Button>
               <Button
-                onClick={handleExit}
+                role="dialog"
+          aria-modal="true"
+          aria-label="Memory Bond Voice AI"
+          onClick={handleExit}
                 className="rounded-2xl font-bold h-11 px-6 cursor-pointer"
               >
                 Close

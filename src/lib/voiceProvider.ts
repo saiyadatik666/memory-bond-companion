@@ -393,6 +393,7 @@ export class WebSpeechVoiceProvider implements VoiceProvider {
   private _activeSessionId = 0;
   private _activeUtterancePool = new Set<SpeechSynthesisUtterance>();
   private _heartbeatInterval: any = null;
+  private _pendingChunkTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(pace = 0.88) {
     this._speechRate = pace;
@@ -434,10 +435,14 @@ export class WebSpeechVoiceProvider implements VoiceProvider {
     }
   }
 
-  // Cancel any active speech output immediately (Barge-In / STOP button)
+  // Cancel any active speech output immediately (Barge-In / STOP button / modal close / navigation)
   public cancelSpeech() {
     this._activeSessionId++;
     this._stopHeartbeat();
+    if (this._pendingChunkTimer) {
+      clearTimeout(this._pendingChunkTimer);
+      this._pendingChunkTimer = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -554,7 +559,10 @@ export class WebSpeechVoiceProvider implements VoiceProvider {
         console.log(`[TTS_CHUNK_FINISHED] chunk=${currentChunkIndex + 1}/${chunks.length}`);
         currentChunkIndex++;
         // Small gap prevents Chromium from dropping rapid back-to-back utterances
-        setTimeout(() => playNextChunk(false), 40);
+        this._pendingChunkTimer = setTimeout(() => {
+          this._pendingChunkTimer = null;
+          playNextChunk(false);
+        }, 40);
       };
 
       utterance.onerror = (e) => {

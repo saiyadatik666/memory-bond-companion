@@ -18,6 +18,14 @@ import {
   STATUTORY_WELLNESS_DISCLAIMER,
 } from "./cognitiveCareEngine";
 import { getActiveSession } from "./authGuards";
+import {
+  canRecordDose,
+  getLocalDateKey,
+  getMedicineSlotStatuses,
+  getMedicineStockMetrics,
+  normalizeSlotTime,
+  type DeliveryStatus,
+} from "./careLogic";
 
 export type UserRole = "senior" | "caregiver" | "admin_healthcare_worker" | "healthcare_worker" | "admin";
 
@@ -153,12 +161,14 @@ export interface MedicineLog {
   id: string;
   medicine_id: string;
   scheduled_time: string | null;
+  dose_date?: string;
   status: "taken" | "missed" | "skipped";
   taken_at: string;
   photo_url?: string;
   caregiver_verification?: "pending" | "verified" | "flagged";
   verified_at?: string;
   verified_by?: string;
+  delivery_status?: DeliveryStatus;
 }
 
 export interface MedicineRefill {
@@ -196,6 +206,8 @@ export interface Appointment {
   time: string;
   location: string;
   notes: string;
+  status?: "scheduled" | "completed" | "cancelled";
+  completed_at?: string;
 }
 
 export interface DailyRoutine {
@@ -971,6 +983,8 @@ export interface AppNotification {
   medicine_id?: string;
   scheduled_time?: string;
   alert_phase?: "pre_30m" | "due" | "overdue" | "verify";
+  delivery_status?: DeliveryStatus;
+  is_demo?: boolean;
 }
 
 export const DEMO_NOTIFICATIONS: AppNotification[] = [
@@ -978,9 +992,11 @@ export const DEMO_NOTIFICATIONS: AppNotification[] = [
     id: "notif-1",
     category: "medicine_low",
     title: "Medicine Running Low: Donepezil 5mg",
-    body: "Only 4 tablets remaining (Threshold: 6). Please arrange a refill soon. Caregiver Sunita has been notified.",
+    body: "Only 4 tablets remaining (Threshold: 6, ~4 days at 1/day). Saved locally as demo data — no live push sent.",
     read: false,
     created_at: new Date(Date.now() - 3600000).toISOString(),
+    delivery_status: "demo_simulated",
+    is_demo: true,
   },
   {
     id: "notif-2",
@@ -1853,42 +1869,59 @@ export function useMemoryBondStore() {
     [offlineModeForced, isOnline]
   );
 
-  // Smart Medicine Dose status (taken, missed, skipped) with optional photo confirmation
+  // Smart Medicine Dose status (taken, missed, skipped) with per-slot duplicate guard & truthful delivery status
   const markMedicineStatus = useCallback(
-    (id: string, status: "taken" | "missed" | "skipped", note?: string, photoUrl?: string) => {
-      const scheduledTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    (
+      id: string,
+      status: "taken" | "missed" | "skipped",
+      scheduledSlotOrNote?: string,
+      photoUrl?: string
+    ): { recorded: boolean; reason?: string; log?: MedicineLog } => {
+      const targetMed = medicines.find((m) => m.id === id);
+      const now = new Date();
+      const doseDate = getLocalDateKey(now);
+      const deliveryStatus: DeliveryStatus = offlineModeForced || !isOnline ? "queued_offline" : "local_only";
 
-      enqueueOfflineAction("MARK_MEDICINE_STATUS", { id, status, note, scheduledTime, photoUrl });
+      // Resolve exact scheduled slot for per-dose tracking
+      const explicitSlot = normalizeSlotTime(scheduledSlotOrNote);
+      const slotSummary = targetMed ? getMedicineSlotStatuses(targetMed, medicineLogs, now) : null;
+      const resolvedSlot =
+        explicitSlot ||
+        slotSummary?.nextPendingSlot ||
+        normalizeSlotTime(targetMed?.times?.[0]) ||
+        `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+      // Guard: prevent duplicate "taken" completion for the same scheduled slot today
+      if (targetMed && status === "taken" && !canRecordDose(targetMed, medicineLogs, resolvedSlot, "taken", now)) {
+        return { recorded: false, reason: "already_taken_for_slot" };
+      }
+
+      enqueueOfflineAction("MARK_MEDICINE_STATUS", {
+        id,
+        status,
+        scheduledTime: resolvedSlot,
+        doseDate,
+        note: explicitSlot ? undefined : scheduledSlotOrNote,
+        photoUrl,
+      });
 
       if (status === "taken") {
-        // Auto-resolve any pending medicine alerts for Caregiver
-        setAlerts((prev) =>
-          prev.map((a) => (a.category === "medicine" ? { ...a, resolved: true } : a))
-        );
-
-        // Synchronize medicine adherence in caregiver assigned senior snapshot
-        setAssignedSeniors((seniors) =>
-          seniors.map((s) =>
-            s.id === "senior-meena" || s.id === "senior-ramesh"
-              ? { ...s, medicineTaken: Math.min(s.medicineTotal, s.medicineTaken + 1), lastActive: "Just now" }
-              : s
-          )
-        );
-
         setMedicines((prev) =>
           prev.map((med) => {
             if (med.id !== id) return med;
             const newStock = Math.max(0, med.stock - 1);
-            const daysRemaining = med.daily_usage > 0 ? newStock / med.daily_usage : 99;
+            const metrics = getMedicineStockMetrics({ ...med, stock: newStock });
 
-            if (newStock <= med.refill_threshold || daysRemaining <= 3) {
+            if (metrics.isLowStock) {
               const alertNotif: AppNotification = {
                 id: `low-${id}-${Date.now()}`,
                 category: "medicine_low",
-                title: `Refill Alert: ${med.name}`,
-                body: `Only ${newStock} ${med.unit}s remaining (~${Math.floor(daysRemaining)} days left). Caregiver has been alerted.`,
+                title: `Refill Reminder: ${med.name}`,
+                body: `Only ${newStock} ${med.unit}s remaining (${metrics.supplyLabelEn}). Saved locally — no remote caregiver push confirmed.`,
                 read: false,
-                created_at: new Date().toISOString(),
+                created_at: now.toISOString(),
+                medicine_id: med.id,
+                delivery_status: deliveryStatus,
               };
               setNotifications((n) => [alertNotif, ...n]);
             }
@@ -1896,30 +1929,45 @@ export function useMemoryBondStore() {
             return { ...med, stock: newStock };
           })
         );
+
+        // Update senior snapshot only when a real non-duplicate dose is recorded
+        setAssignedSeniors((seniors) =>
+          seniors.map((s) =>
+            s.id === "senior-meena" || s.id === "senior-ramesh"
+              ? { ...s, medicineTaken: Math.min(s.medicineTotal, s.medicineTaken + 1), lastActive: "Just now" }
+              : s
+          )
+        );
       } else if (status === "missed") {
         const missedNotif: AppNotification = {
           id: `missed-${id}-${Date.now()}`,
           category: "medicine_missed",
-          title: "Missed Medicine Dose Recorded",
-          body: `Dose was marked missed at ${scheduledTime}. Note: ${note || "Follow schedule closely"}.`,
+          title: `Missed Dose Logged: ${targetMed?.name || "Medicine"}`,
+          body: `Slot ${resolvedSlot} marked missed on ${doseDate}. Saved locally (${deliveryStatus === "queued_offline" ? "offline queue" : "no remote push confirmed"}).`,
           read: false,
-          created_at: new Date().toISOString(),
+          created_at: now.toISOString(),
+          medicine_id: id,
+          scheduled_time: resolvedSlot,
+          delivery_status: deliveryStatus,
         };
         setNotifications((n) => [missedNotif, ...n]);
       }
 
       const log: MedicineLog = {
-        id: `log-${Date.now()}`,
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         medicine_id: id,
-        scheduled_time: note || scheduledTime,
+        scheduled_time: resolvedSlot,
+        dose_date: doseDate,
         status,
-        taken_at: new Date().toISOString(),
+        taken_at: now.toISOString(),
         photo_url: photoUrl,
         caregiver_verification: status === "taken" && photoUrl ? "pending" : undefined,
+        delivery_status: deliveryStatus,
       };
       setMedicineLogs((logs) => [log, ...logs]);
+      return { recorded: true, log };
     },
-    [enqueueOfflineAction]
+    [enqueueOfflineAction, medicines, medicineLogs, offlineModeForced, isOnline]
   );
 
   const verifyMedicineLog = useCallback(
@@ -2087,6 +2135,20 @@ export function useMemoryBondStore() {
 
   const deleteAppointment = useCallback((id: string) => {
     setAppointments((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  const setAppointmentStatus = useCallback((id: string, status: "scheduled" | "completed" | "cancelled") => {
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status,
+              completed_at: status === "completed" ? new Date().toISOString() : undefined,
+            }
+          : a
+      )
+    );
   }, []);
 
   // Memory Cues
@@ -2779,24 +2841,27 @@ export function useMemoryBondStore() {
   const requestMedicineRefill = useCallback((medId: string) => {
     const med = medicines.find((m) => m.id === medId);
     if (!med) return;
+    const deliveryStatus: DeliveryStatus = offlineModeForced || !isOnline ? "queued_offline" : "local_only";
     addAlert({
       category: "medicine",
       severity: "yellow",
       title: `Refill Requested: ${med.name}`,
-      message: `${profile.full_name || "Senior"} requested a refill (${med.stock} ${med.unit}s remaining).`,
+      message: `${profile.full_name || "Senior"} requested a refill (${med.stock} ${med.unit}s remaining). Saved locally (${deliveryStatus === "queued_offline" ? "offline queue" : "no remote push confirmed"}).`,
     });
     setNotifications((prev) => [
       {
         id: `refill-req-${Date.now()}`,
         category: "medicine_low",
         title: `Refill Requested: ${med.name}`,
-        body: `Only ${med.stock} ${med.unit}s left. Caregiver notified.`,
+        body: `Only ${med.stock} ${med.unit}s left. ${deliveryStatus === "queued_offline" ? "Queued offline locally." : "Saved in app notifications only (no live remote push verified)."}`,
         read: false,
         created_at: new Date().toISOString(),
+        medicine_id: med.id,
+        delivery_status: deliveryStatus,
       },
       ...prev,
     ]);
-  }, [medicines, profile.full_name, addAlert]);
+  }, [medicines, profile.full_name, addAlert, offlineModeForced, isOnline]);
 
   // Safety Check-In ("Sab theek hai?")
   const recordCheckIn = useCallback(() => {
@@ -3106,6 +3171,7 @@ export function useMemoryBondStore() {
     requestMedicineRefill,
     recordCheckIn,
     triggerInactivityAlert,
+    setAppointmentStatus,
 
     // User Data Reload on Auth Change / Account Switch
     reloadUserData: useCallback(() => {

@@ -33,6 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { MemoryBondStore, Medicine } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
+import { getLocalDateKey, getMedicineSlotStatuses, getMedicineStockMetrics } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { MedicinePhotoFlowModal, PillVisualBadge } from "./MedicinePhotoFlowModal";
 import { YaadeinSlideshowModal } from "./YaadeinSlideshowModal";
@@ -59,7 +60,8 @@ export function SeniorHome({
   onOpenSos: () => void;
   onOpenVoiceAssistant: () => void;
 }) {
-  const { t, speechLocale } = useI18n();
+  const { t, speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
   const [hour, setHour] = useState<number>(9);
   const [justDrankWater, setJustDrankWater] = useState<boolean>(false);
   const [moodSavedToast, setMoodSavedToast] = useState<string | null>(null);
@@ -90,28 +92,22 @@ export function SeniorHome({
   const rawName = store.profile.full_name?.trim() || "";
   const displayName = rawName.split(" ")[0] || t("friend") || "Friend";
 
-  // Calculate routine completion safely without division by zero
-  const todayStr = new Date().toISOString().split("T")[0];
+  // Calculate routine completion safely without division by zero (local date key!)
+  const todayStr = getLocalDateKey();
   const routinesDone = store.routines.filter((r) => r.done_date === todayStr).length;
   const totalRoutines = Math.max(1, store.routines.length);
   const routinePercent = Math.min(100, Math.round((routinesDone / totalRoutines) * 100));
 
-  // Pick the first medicine not yet taken today (fall back to first scheduled medicine if all taken)
+  // Per-scheduled-dose selection (prevents duplicate taken on same slot while supporting multiple daily doses!)
   const pendingMedicine = store.medicines.find(
-    (med) =>
-      !store.medicineLogs.some(
-        (l) => l.medicine_id === med.id && l.status === "taken" && l.taken_at.startsWith(todayStr),
-      ),
+    (med) => !getMedicineSlotStatuses(med, store.medicineLogs).allSlotsTaken
   );
   const nextMedicine = pendingMedicine || store.medicines[0] || null;
-  const isMedTakenToday = nextMedicine
-    ? store.medicineLogs.some(
-        (l) =>
-          l.medicine_id === nextMedicine.id &&
-          l.status === "taken" &&
-          l.taken_at.startsWith(todayStr),
-      )
-    : false;
+  const nextMedSummary = nextMedicine
+    ? getMedicineSlotStatuses(nextMedicine, store.medicineLogs)
+    : null;
+  const isMedTakenToday = nextMedSummary ? nextMedSummary.allSlotsTaken : false;
+  const nextMedMetrics = nextMedicine ? getMedicineStockMetrics(nextMedicine) : null;
 
   const speakWelcome = () => {
     stopSpeaking();
@@ -209,12 +205,12 @@ export function SeniorHome({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-purple-700 bg-purple-100/90 px-3 py-1 rounded-full border border-purple-200">
-              Today's Memory Activity
+              {isHi ? "आज का मेमोरी अभ्यास" : "Today's Memory Activity"}
             </span>
-            <span className="text-xs font-bold text-[#627D98]">• 5 min</span>
+            <span className="text-xs font-bold text-[#627D98]">• {isHi ? "वैकल्पिक • कोई टाइमर नहीं" : "Optional • No Timer"}</span>
           </div>
           <span className="text-xs font-black text-purple-600 bg-white px-2.5 py-0.5 rounded-full border border-purple-100 shadow-2xs">
-            Adaptive Lvl {store.gameSessions[0]?.level || 1}
+            {isHi ? `स्तर ${store.gameSessions[0]?.level || 1}` : `Gentle Lvl ${store.gameSessions[0]?.level || 1}`}
           </span>
         </div>
 
@@ -224,21 +220,21 @@ export function SeniorHome({
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl sm:text-2xl font-black text-[#0F243E] tracking-tight">
-              Memory Match
+              {isHi ? "मेमोरी कार्ड मिलान" : "Memory Match"}
             </h2>
             <p className="text-xs sm:text-sm font-semibold text-[#5B728D] mt-0.5">
-              "Remember today's objects"
+              {isHi ? "सीधे कार्ड जोड़ी खेल खोलें — शांत गति से, कोई दबाव नहीं" : "Jump straight into matching familiar pairs at your own pace"}
             </p>
           </div>
         </div>
 
         <Button
           size="lg"
-          onClick={() => onNavigate("games")}
+          onClick={() => onNavigate("games:card_match")}
           className="w-full h-12 sm:h-14 rounded-2xl font-black text-base bg-purple-600 hover:bg-purple-700 active:scale-98 text-white shadow-md shadow-purple-600/25 gap-2 cursor-pointer transition-all"
         >
-          <span>Start Activity</span>
-          <ArrowRight className="h-4 w-4" />
+          <span>{isHi ? "मेमोरी मैच शुरू करें" : "Start Memory Match"}</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </motion.div>
 
@@ -312,13 +308,13 @@ export function SeniorHome({
                 </div>
               </div>
               <div className="text-xs font-extrabold text-teal-800 bg-white px-3 py-1.5 rounded-xl border border-teal-200 shadow-2xs shrink-0">
-                {nextMedicine.times?.[0] || "Scheduled"}
+                {nextMedSummary?.nextPendingSlot || nextMedicine.times?.[0] || (isHi ? "निर्धारित" : "Scheduled")}
               </div>
             </div>
           </div>
         ) : (
           <div className="p-3 rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] text-sm font-semibold text-[#5B728D]">
-            No medicines scheduled yet. Add them in Medicines.
+            {isHi ? "अभी कोई दवा नहीं जोड़ी गई है।" : "No medicines scheduled yet. Add them in Medicines."}
           </div>
         )}
 
@@ -337,19 +333,23 @@ export function SeniorHome({
             >
               {isMedTakenToday ? (
                 <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Taken Today</span>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>{isHi ? "आज की सभी खुराक ली जा चुकीं" : "All Today's Doses Taken"}</span>
                 </>
               ) : (
                 <>
-                  <Camera className="h-4 w-4" />
-                  <span>Take Medicine (Photo)</span>
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {isHi
+                      ? `दवा लें (${nextMedSummary?.nextPendingSlot || "अभी"})`
+                      : `Take Medicine (${nextMedSummary?.nextPendingSlot || "Now"})`}
+                  </span>
                 </>
               )}
             </Button>
           )}
 
-          {nextMedicine && nextMedicine.stock <= nextMedicine.refill_threshold && (
+          {nextMedicine && nextMedMetrics?.isLowStock && (
             <Button
               variant="outline"
               onClick={() => {
@@ -359,8 +359,10 @@ export function SeniorHome({
               }}
               className="w-full sm:w-auto h-12 px-4 rounded-2xl font-black text-xs border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 gap-1.5 cursor-pointer"
             >
-              <Bell className="h-4 w-4" />
-              {refillRequested ? "Refill Sent!" : "Refill Bolo"}
+              <Bell className="h-4 w-4" aria-hidden="true" />
+              {refillRequested
+                ? isHi ? "स्थानीय अनुरोध दर्ज" : "Saved Locally"
+                : isHi ? "रिफिल अनुरोध" : "Request Refill"}
             </Button>
           )}
 

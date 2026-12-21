@@ -60,7 +60,7 @@ export interface SelectedSearchLocation {
   longitude: number;
   displayName: string;
   placeId?: string;
-  source: "gps" | "manual" | "voice";
+  source: "gps" | "manual" | "voice" | "fallback";
 }
 
 export type NearbyCategoryType =

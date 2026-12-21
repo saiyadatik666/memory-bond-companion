@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import type { Medicine, MemoryBondStore } from "@/lib/memoryBondStore";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { useI18n } from "@/lib/i18n";
+import { getMedicineSlotStatuses } from "@/lib/careLogic";
 
 export function PillVisualBadge({
   color = "White",
@@ -96,15 +97,19 @@ export function MedicinePhotoFlowModal({
   store,
   onClose,
   onConfirmed,
+  scheduledSlot,
 }: {
   medicine: Medicine;
   store: MemoryBondStore;
   onClose: () => void;
   onConfirmed?: (med: Medicine, photoUrl?: string) => void;
+  scheduledSlot?: string;
 }) {
   const { speechLocale, lang } = useI18n();
   const isHi = lang === "hi";
   const isGu = lang === "gu";
+  const slotSummary = getMedicineSlotStatuses(medicine, store.medicineLogs);
+  const targetSlot = scheduledSlot || slotSummary.nextPendingSlot || medicine.times?.[0] || "09:00";
 
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
@@ -213,34 +218,47 @@ export function MedicinePhotoFlowModal({
 
   const handleConfirmWithPhoto = () => {
     if (!capturedPhoto) return;
-    store.markMedicineStatus(medicine.id, "taken", medicine.times?.[0], capturedPhoto);
+    const result = store.markMedicineStatus(medicine.id, "taken", targetSlot, capturedPhoto);
+    if (!result?.recorded) {
+      const dupMsg = isHi
+        ? `${medicine.name} की ${targetSlot} खुराक आज पहले ही दर्ज हो चुकी है।`
+        : `The ${targetSlot} dose for ${medicine.name} is already marked taken today.`;
+      speakText(dupMsg, speechLocale || "en-IN");
+      onClose();
+      return;
+    }
     store.addNotification({
       category: "medicine_due",
-      title: `Photo-Verified Dose: ${medicine.name}`,
-      body: `Wrapper photo attached by ${store.profile.full_name || "Senior"}. Ready for caregiver verification.`,
+      title: `Photo Saved: ${medicine.name} (${targetSlot})`,
+      body: `Wrapper photo saved locally on this device by ${store.profile.full_name || "Senior"}. No remote caregiver push verified.`,
       photo_url: capturedPhoto,
       medicine_id: medicine.id,
-      scheduled_time: medicine.times?.[0],
+      scheduled_time: targetSlot,
       alert_phase: "verify",
       action_url: "/?tab=caregiver",
+      delivery_status: store.isOnline && !store.offlineModeForced ? "local_only" : "queued_offline",
     });
     const spoken = isHi
-      ? `शाबाश! ${medicine.name} का फोटो वेरीफाई हो गया और दवाई 'ली गई' दर्ज कर दी गई है।`
+      ? `शाबाश! ${medicine.name} (${targetSlot}) का फोटो सेव हो गया और दवाई 'ली गई' दर्ज कर दी गई है।`
       : isGu
-        ? `શાબાશ! ${medicine.name} નો ફોટો વેરિફાય થયો અને દવા 'લીધી' નોંધાઈ.`
-        : `Well done! Your photo for ${medicine.name} is saved and the dose is marked taken.`;
+        ? `શાબાશ! ${medicine.name} નો ફોટો સેવ થયો અને દવા 'લીધી' નોંધાઈ.`
+        : `Well done! Your photo for ${medicine.name} (${targetSlot}) is saved locally and the dose is marked taken.`;
     speakText(spoken, speechLocale || "en-IN");
     onConfirmed?.(medicine, capturedPhoto);
     onClose();
   };
 
   const handleNotifyWithoutCamera = () => {
-    store.markMedicineStatus(medicine.id, "taken", medicine.times?.[0]);
+    const result = store.markMedicineStatus(medicine.id, "taken", targetSlot);
+    if (!result?.recorded) {
+      onClose();
+      return;
+    }
     store.addAlert({
       category: "medicine",
       severity: "yellow",
-      title: `Unverified Dose (No Camera): ${medicine.name}`,
-      message: `${store.profile.full_name || "Senior"} marked ${medicine.name} taken without a wrapper photo because camera was unavailable.`,
+      title: `Unverified Dose (No Camera): ${medicine.name} (${targetSlot})`,
+      message: `${store.profile.full_name || "Senior"} marked ${medicine.name} (${targetSlot}) taken without a wrapper photo because camera was unavailable.`,
     });
     onConfirmed?.(medicine);
     onClose();

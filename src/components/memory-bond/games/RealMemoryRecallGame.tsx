@@ -22,6 +22,7 @@ export interface RealMemoryGameProps {
   onBackToHome?: () => void;
   onPlayAnother?: () => void;
   previousAccuracy?: number;
+  timerEnabled?: boolean;
 }
 
 interface RecallItem {
@@ -51,6 +52,7 @@ export function RealMemoryRecallGame({
   onBackToHome,
   onPlayAnother,
   previousAccuracy = 74,
+  timerEnabled = false,
 }: RealMemoryGameProps) {
   const { t, speechLocale } = useI18n();
 
@@ -91,8 +93,9 @@ export function RealMemoryRecallGame({
     setResultData(null);
   }, []);
 
-  // Memorization countdown timer
+  // Memorization timer — ONLY auto-hides when user explicitly turns on the optional timer
   useEffect(() => {
+    if (!timerEnabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (stage === "memorize") {
       if (countdown > 0) {
@@ -100,7 +103,6 @@ export function RealMemoryRecallGame({
           setCountdown((c) => c - 1);
         }, 1000);
       } else {
-        // Transition to recall stage
         setStage("recall");
         setStartTime(Date.now());
         try {
@@ -111,7 +113,7 @@ export function RealMemoryRecallGame({
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [countdown, stage, speechLocale]);
+  }, [countdown, stage, speechLocale, timerEnabled]);
 
   const handleSkipMemorize = () => {
     setStage("recall");
@@ -195,7 +197,11 @@ export function RealMemoryRecallGame({
               Remember these 4 objects
             </h2>
             <p className="text-sm sm:text-base font-semibold text-[#5B728D]">
-              Look carefully at these objects. They will hide in <span className="font-black text-purple-700">{countdown} seconds</span>.
+              {timerEnabled ? (
+                <>Look carefully at these objects. They will hide in <span className="font-black text-purple-700">{countdown} seconds</span>.</>
+              ) : (
+                "Take all the time you like — no timer! Tap \"I'm Ready\" when you feel comfortable."
+              )}
             </p>
           </div>
 
@@ -212,13 +218,15 @@ export function RealMemoryRecallGame({
             ))}
           </div>
 
-          {/* Calm Countdown Indicator */}
-          <div className="w-full bg-secondary rounded-full h-2.5 overflow-hidden max-w-xs mx-auto">
-            <div
-              className="bg-purple-600 h-2.5 rounded-full transition-all duration-1000"
-              style={{ width: `${(countdown / 5) * 100}%` }}
-            />
-          </div>
+          {/* Optional Calm Countdown Indicator */}
+          {timerEnabled && (
+            <div className="w-full bg-secondary rounded-full h-2.5 overflow-hidden max-w-xs mx-auto">
+              <div
+                className="bg-purple-600 h-2.5 rounded-full transition-all duration-1000"
+                style={{ width: `${(countdown / 5) * 100}%` }}
+              />
+            </div>
+          )}
 
           <div className="pt-2">
             <Button

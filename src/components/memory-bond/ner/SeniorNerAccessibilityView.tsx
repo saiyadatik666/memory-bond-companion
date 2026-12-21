@@ -44,6 +44,8 @@ import {
   analyzeRoadSafety,
   searchPlacesNominatim,
   searchLocationsNominatim,
+  searchLocationsWithStatus,
+  OFFLINE_CITY_REFERENCES,
   reverseGeocodeToLocation,
   searchNearbyHelpServices,
   sanitizeSearchQuery,
@@ -136,6 +138,9 @@ export function SeniorNerAccessibilityView({
   const [searchLocationQuery, setSearchLocationQuery] = useState("");
   const [locationSuggestions, setLocationSuggestions] = useState<SelectedSearchLocation[]>([]);
   const [isSearchingLocations, setIsSearchingLocations] = useState(false);
+  const [locationSearchError, setLocationSearchError] = useState<string | null>(null);
+  const [locationSearchStatus, setLocationSearchStatus] = useState<"idle" | "ok" | "empty" | "error">("idle");
+  const searchSeqRef = useRef(0);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Voice Search states (Requirement 10 & 11)
@@ -335,6 +340,8 @@ export function SeniorNerAccessibilityView({
       saveSelectedSearchLocation(loc);
       setSearchLocationQuery("");
       setLocationSuggestions([]);
+      setLocationSearchError(null);
+      setLocationSearchStatus("idle");
       setVoiceConfirmation(null);
       setVoiceError(null);
       setSelectedLocation(null);
@@ -343,13 +350,63 @@ export function SeniorNerAccessibilityView({
 
       const spoken =
         currentLanguage === "hi"
-          ? `स्थान चुना गया: ${loc.name}, ${loc.state}। नजदीकी सेवाएं अपडेट की जा रही हैं।`
+          ? `स्थान चुना गया: ${loc.name}${loc.state ? `, ${loc.state}` : ""}। नजदीकी सेवाएं अपडेट की जा रही हैं।`
           : currentLanguage === "gu"
-          ? `સ્થળ પસંદ થયું: ${loc.name}, ${loc.state}। નજીકની સેવાઓ અપડેટ થઈ રહી છે.`
-          : `Selected search location: ${loc.name}, ${loc.state}. Updating nearby services.`;
+          ? `સ્થળ પસંદ થયું: ${loc.name}${loc.state ? `, ${loc.state}` : ""}। નજીકની સેવાઓ અપડેટ થઈ રહી છે.`
+          : `Selected search location: ${loc.name}${loc.state ? `, ${loc.state}` : ""}. Updating nearby services.`;
       announceToUser(spoken);
     },
     [currentLanguage, announceToUser]
+  );
+
+  // Shared live geocoding runner with loading, error, empty, and race-condition guard
+  const executeLocationSearch = useCallback(
+    async (rawQuery: string, autoSelectOnEnter = false) => {
+      const q = rawQuery.trim();
+      if (q.length < 2) {
+        setLocationSuggestions([]);
+        setIsSearchingLocations(false);
+        setLocationSearchError(null);
+        setLocationSearchStatus("idle");
+        return;
+      }
+
+      const seq = ++searchSeqRef.current;
+      setIsSearchingLocations(true);
+      setLocationSearchError(null);
+      setLocationSearchStatus("idle");
+
+      const res = await searchLocationsWithStatus(q);
+      if (seq !== searchSeqRef.current) return;
+
+      setIsSearchingLocations(false);
+      setLocationSearchStatus(res.status);
+      setLocationSuggestions(res.results);
+
+      if (res.status === "error") {
+        setLocationSearchError(
+          res.errorMessage ||
+            (currentLanguage === "hi"
+              ? "स्थान खोज सेवा उपलब्ध नहीं है। कृपया पुनः प्रयास करें।"
+              : "Could not search locations right now. Please tap Retry.")
+        );
+        return;
+      }
+
+      if (res.status === "empty") {
+        setLocationSearchError(
+          currentLanguage === "hi"
+            ? `"${q}" के लिए कोई परिणाम नहीं मिला। सही शहर का नाम लिखें या नीचे दिए गए विकल्प चुनें।`
+            : `No matching location found for "${q}". Try another city name or pick a reference city below.`
+        );
+        return;
+      }
+
+      if (autoSelectOnEnter && res.results.length > 0) {
+        handleSelectSearchLocation(res.results[0]!);
+      }
+    },
+    [currentLanguage, handleSelectSearchLocation]
   );
 
   // Handle manual typing in location search bar (Requirement 9)
@@ -357,23 +414,46 @@ export function SeniorNerAccessibilityView({
     setSearchLocationQuery(val);
     setVoiceError(null);
     setVoiceConfirmation(null);
+    setLocationSearchError(null);
 
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current);
     }
 
     if (!val.trim() || val.trim().length < 2) {
+      searchSeqRef.current++;
       setLocationSuggestions([]);
       setIsSearchingLocations(false);
+      setLocationSearchStatus("idle");
       return;
     }
 
-    setIsSearchingLocations(true);
-    searchTimeoutRef.current = setTimeout(async () => {
-      const results = await searchLocationsNominatim(val);
-      setLocationSuggestions(results);
-      setIsSearchingLocations(false);
-    }, 280);
+    searchTimeoutRef.current = setTimeout(() => {
+      void executeLocationSearch(val, false);
+    }, 300);
+  };
+
+  // Explicit keyboard Enter or Search button submit
+  const handleLocationSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+    const q = searchLocationQuery.trim();
+    if (q.length < 2) {
+      setLocationSearchError(
+        currentLanguage === "hi"
+          ? "कृपया कम से कम 2 अक्षर लिखें (जैसे Ahmedabad)।"
+          : "Please type at least 2 letters (for example: Ahmedabad)."
+      );
+      setLocationSearchStatus("empty");
+      return;
+    }
+    if (locationSuggestions.length > 0 && locationSearchStatus === "ok") {
+      handleSelectSearchLocation(locationSuggestions[0]!);
+      return;
+    }
+    void executeLocationSearch(q, true);
   };
 
   // Voice Search Handler (Requirement 10 & 11)
@@ -1285,14 +1365,33 @@ export function SeniorNerAccessibilityView({
               </span>
             </div>
             <div className="text-xl sm:text-2xl font-black text-foreground mt-1 flex flex-wrap items-baseline gap-2">
-              <span>{selectedSearchLocation.city || selectedSearchLocation.name}, {selectedSearchLocation.state}</span>
-              <span className="text-xs font-bold text-muted-foreground">({selectedSearchLocation.country})</span>
-              <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300">
-                Single Source of Truth
+              <span>
+                {selectedSearchLocation.city || selectedSearchLocation.name}
+                {selectedSearchLocation.state ? `, ${selectedSearchLocation.state}` : ""}
               </span>
+              <span className="text-xs font-bold text-muted-foreground">({selectedSearchLocation.country})</span>
+              {selectedSearchLocation.source === "fallback" ? (
+                <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-400">
+                  {currentLanguage === "hi" ? "डिफ़ॉल्ट फ़ॉलबैक (आपका लाइव स्थान नहीं)" : "Default Fallback (Not Your Live GPS)"}
+                </span>
+              ) : selectedSearchLocation.source === "gps" ? (
+                <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-400">
+                  {currentLanguage === "hi" ? "डिवाइस GPS स्थान" : "Device GPS Location"}
+                </span>
+              ) : (
+                <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-300">
+                  {currentLanguage === "hi" ? "आपका चुना हुआ स्थान" : "Selected Search Location"}
+                </span>
+              )}
             </div>
             <p className="text-xs font-semibold text-muted-foreground mt-0.5">
-              All healthcare, doctors, pharmacies and emergency help services below are centered strictly around this location.
+              {selectedSearchLocation.source === "fallback"
+                ? currentLanguage === "hi"
+                  ? "यह अभी केवल एक डिफ़ॉल्ट शहर है। अपना शहर खोजें (जैसे Ahmedabad) या 'Use My Location' दबाएँ।"
+                  : "Showing a default fallback city — not your live location. Search your city (e.g. Ahmedabad) or tap Use My Location."
+                : currentLanguage === "hi"
+                  ? "नीचे दी गई सभी स्वास्थ्य व आपातकालीन सेवाएं इसी चुने गए स्थान के आसपास हैं।"
+                  : "Healthcare and emergency results below are centered around this selected location."}
             </p>
           </div>
 
@@ -1323,22 +1422,29 @@ export function SeniorNerAccessibilityView({
           </div>
         </div>
 
-        {/* Senior-Friendly Search Bar with Integrated Microphone (Requirements 8, 9, 10, 19) */}
-        <div className="relative">
-          <div className="relative flex items-center w-full rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border-3 border-sky-400 focus-within:border-sky-600 focus-within:ring-4 focus-within:ring-sky-100 dark:focus-within:ring-sky-950/60 shadow-lg transition-all p-2 pl-4 sm:pl-5 gap-2 sm:gap-3">
-            <Search className="h-6 w-6 text-sky-600 shrink-0" />
+        {/* Senior-Friendly Search Bar with Form Submit (Enter), Search Button & Voice */}
+        <form onSubmit={handleLocationSearchSubmit} className="relative" role="search" aria-label={currentLanguage === "hi" ? "शहर या स्थान खोजें" : "Search city or location"}>
+          <div className="relative flex flex-wrap sm:flex-nowrap items-center w-full rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border-3 border-sky-400 focus-within:border-sky-600 focus-within:ring-4 focus-within:ring-sky-100 dark:focus-within:ring-sky-950/60 shadow-lg transition-all p-2 pl-4 sm:pl-5 gap-2 sm:gap-3">
+            <Search className="h-6 w-6 text-sky-600 shrink-0" aria-hidden="true" />
             <Input
               id="senior-location-search-input"
               value={searchLocationQuery}
               onChange={(e) => handleLocationInputChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setLocationSuggestions([]);
+                  setLocationSearchError(null);
+                }
+              }}
+              aria-label={currentLanguage === "hi" ? "शहर, क्षेत्र या स्थान खोजें" : "Search city, area or location"}
               placeholder={
                 currentLanguage === "hi"
-                  ? "शहर, क्षेत्र या स्थान खोजें (उदा: Mahesana, Vadodara, Ahmedabad)..."
+                  ? "शहर, क्षेत्र या स्थान खोजें (उदा: Ahmedabad, Mahesana, Vadodara)..."
                   : currentLanguage === "gu"
-                  ? "શહેર અથવા સ્થળ શોધો (દા.ત: Mahesana, Vadodara, Ahmedabad)..."
-                  : "Search city, area or location (e.g. Mahesana, Vadodara, Ahmedabad)..."
+                  ? "શહેર અથવા સ્થળ શોધો (દા.ત: Ahmedabad, Mahesana, Vadodara)..."
+                  : "Search city, area or location (e.g. Ahmedabad, Mahesana, Vadodara)..."
               }
-              className="border-0 shadow-none focus-visible:ring-0 text-base sm:text-lg font-bold h-12 p-0 bg-transparent text-foreground placeholder:text-muted-foreground"
+              className="border-0 shadow-none focus-visible:ring-0 text-base sm:text-lg font-bold h-12 p-0 bg-transparent text-foreground placeholder:text-muted-foreground min-w-[160px] flex-1"
             />
 
             {/* Clear Button */}
@@ -1346,34 +1452,112 @@ export function SeniorNerAccessibilityView({
               <button
                 type="button"
                 onClick={() => {
+                  searchSeqRef.current++;
                   setSearchLocationQuery("");
                   setLocationSuggestions([]);
+                  setLocationSearchError(null);
+                  setLocationSearchStatus("idle");
                   setVoiceConfirmation(null);
                 }}
-                className="w-9 h-9 rounded-full bg-muted hover:bg-muted/80 flex items-center justify-center text-muted-foreground font-black text-sm cursor-pointer shrink-0"
-                title="Clear"
+                className="min-w-10 min-h-10 rounded-full bg-muted hover:bg-muted/80 flex items-center justify-center text-muted-foreground font-black text-sm cursor-pointer shrink-0"
+                aria-label={currentLanguage === "hi" ? "खोज साफ़ करें" : "Clear search"}
               >
                 ✕
               </button>
             )}
 
-            {/* Senior-Friendly Microphone Button (Requirement 10 & 19) */}
+            {/* Explicit Search Submit Button */}
+            <Button
+              type="submit"
+              disabled={isSearchingLocations}
+              className="h-12 px-4 sm:px-5 rounded-xl sm:rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer shrink-0 shadow-md"
+            >
+              {isSearchingLocations ? (
+                <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Search className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{currentLanguage === "hi" ? "खोजें" : "Search"}</span>
+            </Button>
+
+            {/* Senior-Friendly Microphone Button */}
             <button
               type="button"
               onClick={startVoiceSearch}
-              className={`h-12 px-4 sm:px-6 rounded-xl sm:rounded-2xl font-black text-sm flex items-center gap-2 cursor-pointer transition-all shrink-0 shadow-md ${
+              className={`h-12 px-4 sm:px-5 rounded-xl sm:rounded-2xl font-black text-sm flex items-center gap-2 cursor-pointer transition-all shrink-0 shadow-md ${
                 isListening
                   ? "bg-rose-600 text-white animate-pulse ring-4 ring-rose-300"
                   : "bg-sky-600 hover:bg-sky-700 text-white active:scale-95"
               }`}
-              title="Search location using voice"
+              aria-label={currentLanguage === "hi" ? "बोलकर स्थान खोजें" : "Search location using voice"}
             >
-              <Mic className={`h-5 w-5 ${isListening ? "animate-bounce" : ""}`} />
+              <Mic className={`h-5 w-5 ${isListening ? "animate-bounce" : ""}`} aria-hidden="true" />
               <span className="hidden sm:inline">
-                {isListening ? "Listening…" : "Voice Search"}
+                {isListening
+                  ? currentLanguage === "hi" ? "सुन रहे हैं…" : "Listening…"
+                  : currentLanguage === "hi" ? "बोलें" : "Voice"}
               </span>
             </button>
           </div>
+
+          {/* Visible Loading Indicator */}
+          {isSearchingLocations && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-2.5 p-3.5 rounded-2xl bg-sky-50 border border-sky-300 text-xs sm:text-sm font-bold text-sky-900 flex items-center gap-2"
+            >
+              <RefreshCw className="h-4 w-4 animate-spin text-sky-700" aria-hidden="true" />
+              <span>
+                {currentLanguage === "hi"
+                  ? `"${searchLocationQuery.trim()}" खोजा जा रहा है…`
+                  : `Searching for "${searchLocationQuery.trim()}"…`}
+              </span>
+            </div>
+          )}
+
+          {/* Visible Error / Empty Result Banner with Retry + Clearly Labeled Offline References */}
+          {!isSearchingLocations && locationSearchError && (
+            <div
+              role="alert"
+              className="mt-2.5 p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs sm:text-sm text-rose-950 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-start gap-2 font-bold">
+                  <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{locationSearchError}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void executeLocationSearch(searchLocationQuery, false)}
+                  className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {currentLanguage === "hi" ? "पुनः प्रयास करें" : "Retry"}
+                </Button>
+              </div>
+              <div className="pt-1 border-t border-rose-200 space-y-1.5">
+                <p className="text-[11px] font-bold text-rose-900">
+                  {currentLanguage === "hi"
+                    ? "ऑफ़लाइन / त्वरित संदर्भ शहर (लाइव GPS नहीं):"
+                    : "Optional Offline City References (Fallback — verify online):"}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {OFFLINE_CITY_REFERENCES.map((city) => (
+                    <button
+                      key={city.city}
+                      type="button"
+                      onClick={() => handleSelectSearchLocation(city)}
+                      className="min-h-9 px-3 py-1 rounded-full bg-white border border-rose-300 text-xs font-bold text-slate-800 hover:bg-amber-50 cursor-pointer"
+                    >
+                      {city.city}, {city.state}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Voice Listening Active Indicator (Requirement 10 & 11) */}
           {isListening && (
@@ -1499,7 +1683,7 @@ export function SeniorNerAccessibilityView({
               ))}
             </div>
           )}
-        </div>
+        </form>
       </div>
 
       {/* ============================================================ */}

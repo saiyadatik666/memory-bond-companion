@@ -133,6 +133,7 @@ export interface ObjectRecallProps {
   adaptiveDifficulty?: string;
   memoryCues?: any[];
   contacts?: any[];
+  timerEnabled?: boolean;
 }
 
 export function ObjectRecall({
@@ -142,6 +143,7 @@ export function ObjectRecall({
   adaptiveDifficulty = "medium",
   nerState = "all",
   cycleSeed = 0,
+  timerEnabled = false,
 }: ObjectRecallProps) {
   const { lang, speechLocale, gameStrings } = useI18n();
   const [phase, setPhase] = useState<"observe" | "veiled" | "recall" | "answered">("observe");
@@ -262,9 +264,9 @@ export function ObjectRecall({
     };
   }, [level, cycleNumber, adaptiveDifficulty]);
 
-  // Observation Countdown Timer
+  // Observation Countdown Timer — ONLY runs when user explicitly enables optional timer
   useEffect(() => {
-    if (phase !== "observe") return;
+    if (phase !== "observe" || !timerEnabled) return;
     if (countdown <= 0) {
       triggerVeil();
       return;
@@ -272,7 +274,7 @@ export function ObjectRecall({
     const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
     timeoutsRef.current.push(timer);
     return () => clearTimeout(timer);
-  }, [countdown, phase]);
+  }, [countdown, phase, timerEnabled]);
 
   const triggerVeil = () => {
     setPhase("veiled");

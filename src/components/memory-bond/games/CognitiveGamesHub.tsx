@@ -34,6 +34,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { type MemoryBondStore, getRecommendedDifficulty } from "@/lib/memoryBondStore";
 import { useI18n, getMotivationalFeedback } from "@/lib/i18n";
+import { getGentleActivityFeedback } from "@/lib/careLogic";
 import { speakText } from "@/lib/voiceParser";
 import { GameArtwork } from "./GameArtwork";
 import { motion } from "motion/react";
@@ -102,14 +103,22 @@ interface LastGameResult {
 export function CognitiveGamesHub({
   store,
   onNavigate,
+  initialGameId,
+  onConsumeInitialGame,
 }: {
   store: MemoryBondStore;
   onNavigate?: (tab: string) => void;
+  initialGameId?: string | null;
+  onConsumeInitialGame?: () => void;
 }) {
   const { t, speechLocale, lang, gameStrings } = useI18n();
+  const isHi = lang === "hi";
   const [activeGame, setActiveGame] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "challenging">("easy");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  // Dementia-friendly session defaults: NO timer by default; personal family/cultural content only with explicit opt-in consent
+  const [timerEnabled, setTimerEnabled] = useState<boolean>(false);
+  const [includePersonalContent, setIncludePersonalContent] = useState<boolean>(false);
 
   // In-game progression state
   const [currentLevel, setCurrentLevel] = useState<number>(1);
@@ -498,7 +507,7 @@ export function CognitiveGamesHub({
   }, []);
 
   // When a game is selected, load its persistent level & stats
-  const handleSelectGame = (gameId: string) => {
+  const handleSelectGame = useCallback((gameId: string) => {
     const { cur, high, best } = getGameProgress(gameId);
     setActiveGame(gameId);
     setCurrentLevel(cur);
@@ -509,7 +518,15 @@ export function CognitiveGamesHub({
     setAttemptCount(0);
     setLastResult(null);
     setShowResetConfirm(false);
-  };
+  }, [getGameProgress]);
+
+  // Honor direct deep-link launch (e.g. Home "Memory Match" -> "games:card_match")
+  useEffect(() => {
+    if (initialGameId) {
+      handleSelectGame(initialGameId);
+      onConsumeInitialGame?.();
+    }
+  }, [initialGameId, handleSelectGame, onConsumeInitialGame]);
 
   const handleGameComplete = (score: number, total: number, extra?: any) => {
     if (!activeGame) return;
@@ -557,9 +574,10 @@ export function CognitiveGamesHub({
       return;
     }
 
-    // Native multilingual respectful motivational feedback
+    // Warm, non-judgmental feedback (no punitive streaks, no diagnosis claims)
+    const gentle = getGentleActivityFeedback(acc, lang);
     const motivation = getMotivationalFeedback(lang, currentLevel, acc, isAdvance);
-    speakText(motivation.spoken, speechLocale);
+    speakText(gentle.message, speechLocale);
 
     setLastResult({
       score,
@@ -568,8 +586,8 @@ export function CognitiveGamesHub({
       completedLevel: currentLevel,
       nextLevel,
       isAdvance,
-      headline: motivation.headline,
-      spoken: motivation.spoken,
+      headline: gentle.headline,
+      spoken: gentle.message,
       nextRecommendation: motivation.nextRecommendation,
     });
 
@@ -857,62 +875,152 @@ export function CognitiveGamesHub({
               </div>
             </div>
           ) : gameStage === "playing" ? (
-            <div className="rounded-3xl border border-border bg-card p-4 sm:p-8 shadow-sm">
-              <GameErrorBoundary
-                onCatch={() => setGameStage("error")}
-                fallback={
-                  <div className="p-8 text-center space-y-4">
-                    <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-                    <p className="text-base font-bold text-foreground">
-                      {gameStrings?.somethingWentWrong || "Something went wrong. Please try again."}
-                    </p>
-                    <div className="flex justify-center gap-3 pt-2">
-                      <Button onClick={() => setAttemptCount((c) => c + 1)} className="rounded-xl font-bold">
-                        {gameStrings?.tryAgain || "TRY AGAIN"}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => {
+            <div className="space-y-4">
+              {/* Dementia-Friendly Gentle Session Controls Bar */}
+              <div className="rounded-3xl border-2 border-border bg-secondary/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={isHi ? "कठिनाई चुनें" : "Choose pace"}>
+                  {(
+                    [
+                      { id: "easy", label: isHi ? "आसान (शांत)" : "Gentle" },
+                      { id: "medium", label: isHi ? "आरामदायक" : "Comfort" },
+                      { id: "challenging", label: isHi ? "चुनौतीपूर्ण" : "Challenge" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setDifficulty(opt.id)}
+                      aria-pressed={difficulty === opt.id}
+                      className={`min-h-10 px-3.5 rounded-xl text-xs font-bold border transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-ring ${
+                        difficulty === opt.id
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-card text-foreground border-border hover:bg-secondary"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTimerEnabled((v) => !v)}
+                    aria-pressed={timerEnabled}
+                    className={`min-h-10 px-3 rounded-xl text-xs font-bold border cursor-pointer focus-visible:ring-2 focus-visible:ring-ring ${
+                      timerEnabled
+                        ? "bg-amber-100 text-amber-950 border-amber-400"
+                        : "bg-emerald-50 text-emerald-900 border-emerald-300"
+                    }`}
+                  >
+                    {timerEnabled
+                      ? isHi ? "टाइमर: चालू (वैकल्पिक)" : "Timer: On (Optional)"
+                      : isHi ? "कोई टाइमर नहीं (आरामदायक)" : "No Timer (Relaxed)"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIncludePersonalContent((v) => !v)}
+                    aria-pressed={includePersonalContent}
+                    className={`min-h-10 px-3 rounded-xl text-xs font-bold border cursor-pointer focus-visible:ring-2 focus-visible:ring-ring ${
+                      includePersonalContent
+                        ? "bg-sky-100 text-sky-950 border-sky-400"
+                        : "bg-card text-muted-foreground border-border"
+                    }`}
+                  >
+                    {includePersonalContent
+                      ? isHi ? "पारिवारिक/सांस्कृतिक: चालू" : "Family/Cultural: On"
+                      : isHi ? "पारिवारिक/सांस्कृतिक (वैकल्पिक)" : "Use Family/Cultural? (Off)"}
+                  </button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleReplayCurrentLevel}
+                    className="min-h-10 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isHi ? "दोहराएँ" : "Repeat"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      if (currentLevel < 30) {
+                        setCurrentLevel((lvl) => lvl + 1);
+                      }
+                      setAttemptCount((c) => c + 1);
+                      setGameStage("playing");
+                      setLastResult(null);
+                    }}
+                    className="min-h-10 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    {isHi ? "छोड़ें / अगला" : "Skip"}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="rounded-3xl border border-border bg-card p-4 sm:p-8 shadow-sm">
+                <GameErrorBoundary
+                  onCatch={() => setGameStage("error")}
+                  fallback={
+                    <div className="p-8 text-center space-y-4">
+                      <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
+                      <p className="text-base font-bold text-foreground">
+                        {gameStrings?.somethingWentWrong || "Something went wrong. Please try again."}
+                      </p>
+                      <div className="flex justify-center gap-3 pt-2">
+                        <Button onClick={() => setAttemptCount((c) => c + 1)} className="rounded-xl font-bold">
+                          {gameStrings?.tryAgain || "TRY AGAIN"}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setActiveGame(null);
+                            setGameStage("playing");
+                          }}
+                          className="rounded-xl font-bold"
+                        >
+                          {gameStrings?.exitGame || "EXIT GAME"}
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  {(() => {
+                    const GameComp = selectedGameObj.component as any;
+                    return (
+                      <GameComp
+                        key={`${activeGame}_lvl_${currentLevel}_${attemptCount}_${includePersonalContent ? "pers" : "std"}_${store.profile.selected_state || store.profile.selected_ner_state || "all"}_cycle_${store.cycleInfo.cycleNumber}`}
+                        level={currentLevel}
+                        timerEnabled={timerEnabled}
+                        includePersonalContent={includePersonalContent}
+                        onComplete={handleGameComplete}
+                        onBackToHome={() => {
                           setActiveGame(null);
                           setGameStage("playing");
+                          setLastResult(null);
+                          onNavigate?.("home");
                         }}
-                        className="rounded-xl font-bold"
-                      >
-                        {gameStrings?.exitGame || "EXIT GAME"}
-                      </Button>
-                    </div>
-                  </div>
-                }
-              >
-                {(() => {
-                  const GameComp = selectedGameObj.component as any;
-                  return (
-                    <GameComp
-                      key={`${activeGame}_lvl_${currentLevel}_${attemptCount}_${store.profile.selected_state || store.profile.selected_ner_state || "all"}_cycle_${store.cycleInfo.cycleNumber}`}
-                      level={currentLevel}
-                      onComplete={handleGameComplete}
-                      onBackToHome={() => {
-                        setActiveGame(null);
-                        setGameStage("playing");
-                        setLastResult(null);
-                        onNavigate?.("home");
-                      }}
-                      onPlayAnother={() => {
-                        setAttemptCount((c) => c + 1);
-                        setGameStage("playing");
-                        setLastResult(null);
-                      }}
-                      previousAccuracy={store.gameSessions.length > 0 ? store.gameSessions[store.gameSessions.length - 1].accuracy : 74}
-                      nerState={store.profile.selected_state || store.profile.selected_ner_state || "all"}
-                      memoryCues={store.memoryCues}
-                      contacts={store.contacts}
-                      cycleNumber={store.cycleInfo.cycleNumber}
-                      cycleSeed={store.cycleInfo.cycleNumber * 7919}
-                      adaptiveDifficulty={adaptiveRecommendation.recommended}
-                    />
-                  );
-                })()}
-              </GameErrorBoundary>
+                        onPlayAnother={() => {
+                          setAttemptCount((c) => c + 1);
+                          setGameStage("playing");
+                          setLastResult(null);
+                        }}
+                        previousAccuracy={store.gameSessions.length > 0 ? store.gameSessions[store.gameSessions.length - 1].accuracy : 74}
+                        nerState={includePersonalContent ? (store.profile.selected_state || store.profile.selected_ner_state || "all") : "all"}
+                        memoryCues={includePersonalContent ? store.memoryCues : []}
+                        contacts={includePersonalContent ? store.contacts : []}
+                        cycleNumber={store.cycleInfo.cycleNumber}
+                        cycleSeed={store.cycleInfo.cycleNumber * 7919}
+                        adaptiveDifficulty={difficulty}
+                      />
+                    );
+                  })()}
+                </GameErrorBoundary>
+              </div>
             </div>
           ) : (
             /* COMPLETED RESULT SCREEN WITH PROMINENT "NEXT LEVEL" BUTTON */
@@ -1008,13 +1116,13 @@ export function CognitiveGamesHub({
                     <Button
                       onClick={handleNextLevel}
                       size="lg"
-                      className="w-full h-16 sm:h-20 text-xl sm:text-2xl font-black bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg rounded-3xl gap-3 animate-pulse border-2 border-primary-foreground/20 cursor-pointer"
+                      className="w-full h-16 sm:h-20 text-xl sm:text-2xl font-black bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg rounded-3xl gap-3 border-2 border-primary-foreground/20 cursor-pointer"
                     >
-                      <span>{t("nextLevel") || "NEXT LEVEL"}</span>
+                      <span>{t("nextLevel")}</span>
                       <span className="text-sm sm:text-base font-normal opacity-90">
-                        (Level {lastResult.nextLevel} of 30)
+                        ({isHi ? `स्तर ${lastResult.nextLevel}` : `Activity ${lastResult.nextLevel}`})
                       </span>
-                      <ArrowRight className="h-6 w-6 sm:h-8 sm:w-8 ml-1" />
+                      <ArrowRight className="h-6 w-6 sm:h-8 sm:w-8 ml-1" aria-hidden="true" />
                     </Button>
                   ) : (
                     <Button

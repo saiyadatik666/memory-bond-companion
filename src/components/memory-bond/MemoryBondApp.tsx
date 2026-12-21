@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { pageTransitionVariants, reducedPageTransitionVariants, useAppReducedMotion } from "@/lib/motionTokens";
+import { useAppReducedMotion } from "@/lib/motionTokens";
 import { useMemoryBondStore } from "@/lib/memoryBondStore";
 import { Header } from "./Header";
 import { BottomNavigation } from "./BottomNavigation";
@@ -18,6 +18,7 @@ import { CognitiveCheckIn } from "./checkin/CognitiveCheckIn";
 import { MemoryCuesView } from "./MemoryCuesView";
 import { MemoryJournalView } from "./MemoryJournalView";
 import { DailyRoutineView } from "./DailyRoutineView";
+import { MemoryGarden } from "./MemoryGarden";
 import { AppointmentsView } from "./AppointmentsView";
 import { FamilyManagementView } from "./FamilyManagementView";
 import { FamilyTreeView } from "./FamilyTreeView";
@@ -46,9 +47,14 @@ import { FloatingAssistantBubble } from "./FloatingAssistantBubble";
 import { MemoryStoryModal } from "./MemoryStoryModal";
 import { SafeRouteErrorBoundary } from "./SafeRouteErrorBoundary";
 import { MedicineAlertBanner } from "./MedicineAlertBanner";
+import { parseNavigationTarget } from "@/lib/careLogic";
+import { useI18n } from "@/lib/i18n";
+import { voiceManager } from "@/lib/voiceProvider";
+import { stopSpeaking } from "@/lib/voiceParser";
 
 export function MemoryBondApp() {
   const store = useMemoryBondStore();
+  const { lang } = useI18n();
 
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -68,11 +74,24 @@ export function MemoryBondApp() {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab");
       if (tabParam && isTabAuthorized(role, tabParam)) {
-        return tabParam;
+        return parseNavigationTarget(tabParam).tab;
       }
       return getDefaultTabForRole(role);
     }
     return "home";
+  });
+
+  const [requestedGameId, setRequestedGameId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab");
+      if (tabParam) {
+        const parsed = parseNavigationTarget(tabParam);
+        if (parsed.tab === "games" && parsed.gameId) return parsed.gameId;
+      }
+      return params.get("game");
+    }
+    return null;
   });
 
   const [isSosOpen, setIsSosOpen] = useState<boolean>(false);
@@ -316,11 +335,17 @@ export function MemoryBondApp() {
   const [isTransitioning, setIsTransitioning] = useState(false);
   const navTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Authoritative Navigation with Route Guard Enforcement
+  // Authoritative Navigation with Route Guard Enforcement (supports "games:card_match" and "garden")
   const handleNavigate = useCallback(
-    (tab: string) => {
+    (rawTarget: string) => {
+      const { tab, gameId } = parseNavigationTarget(rawTarget);
       const session = getActiveSession();
       const role = session?.role || store.profile.role;
+
+      // Always stop active speech/voice modal when navigating between screens
+      voiceManager.stopSpeaking();
+      stopSpeaking();
+      setIsVoiceOpen(false);
 
       // Guard: Block navigation to unauthorized routes
       if (!isTabAuthorized(role, tab)) {
@@ -334,38 +359,36 @@ export function MemoryBondApp() {
         return;
       }
 
-      if (tab === currentTab && !isTransitioning) {
-        window.scrollTo({ top: 0, behavior: "instant" });
-        return;
+      if (tab === "games") {
+        setRequestedGameId(gameId);
+      } else {
+        setRequestedGameId(null);
       }
 
-      // Synchronize browser URL query param cleanly
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
         url.searchParams.set("tab", tab);
+        if (tab === "games" && gameId) {
+          url.searchParams.set("game", gameId);
+        } else {
+          url.searchParams.delete("game");
+        }
         window.history.replaceState(null, "", url.toString());
+        window.scrollTo({ top: 0, behavior: "instant" });
       }
 
-      // If reduced motion is enabled, switch immediately without delay
-      if (store.profile.reduced_motion) {
-        window.scrollTo({ top: 0, behavior: "instant" });
-        setCurrentTab(tab);
+      if (tab === currentTab && !isTransitioning) {
         return;
       }
 
+      // Immediate crisp transition — eliminates the 70ms blank exit flash!
       if (navTimeoutRef.current) {
         clearTimeout(navTimeoutRef.current);
       }
-
-      // Smooth, subtle transition (70ms exit, scroll reset, enter)
-      setIsTransitioning(true);
-      navTimeoutRef.current = setTimeout(() => {
-        window.scrollTo({ top: 0, behavior: "instant" });
-        setCurrentTab(tab);
-        setIsTransitioning(false);
-      }, 70);
+      setIsTransitioning(false);
+      setCurrentTab(tab);
     },
-    [currentTab, isTransitioning, store.profile.reduced_motion, store.profile.role]
+    [currentTab, isTransitioning, store.profile.role]
   );
 
   useEffect(() => {
@@ -434,15 +457,19 @@ export function MemoryBondApp() {
         {/* Main Responsive Body Canvas */}
         <div className="flex-1 w-full max-w-[1600px] mx-auto flex items-start">
           <main id="main-content" className="flex-1 w-full min-w-0 px-0 sm:px-2 pt-4 pb-24 md:pb-12">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentTab}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                variants={isReduced ? reducedPageTransitionVariants : pageTransitionVariants}
-                className="w-full"
-              >
+            <SafeRouteErrorBoundary
+              key={currentTab}
+              lang={lang}
+              onGoHome={() => handleNavigate(currentRole === "senior" ? "home" : "caregiver")}
+            >
+              <AnimatePresence mode="sync" initial={false}>
+                <motion.div
+                  key={currentTab}
+                  initial={isReduced ? false : { opacity: 0.92, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: isReduced ? 0 : 0.16, ease: "easeOut" }}
+                  className="w-full"
+                >
               {/* Senior Home: Accessible ONLY to Senior role (renders Ultra Easy Mode when enabled) */}
               {currentTab === "home" && (
                 currentRole === "senior" ? (
@@ -518,12 +545,23 @@ export function MemoryBondApp() {
               {currentTab === "reminders" && <RemindersView store={store} />}
 
               {currentTab === "games" && (
-                <CognitiveGamesHub store={store} onNavigate={handleNavigate} />
+                <CognitiveGamesHub
+                  store={store}
+                  onNavigate={handleNavigate}
+                  initialGameId={requestedGameId}
+                  onConsumeInitialGame={() => setRequestedGameId(null)}
+                />
               )}
 
               {currentTab === "checkin" && <CognitiveCheckIn store={store} />}
 
               {currentTab === "routine" && <DailyRoutineView store={store} />}
+
+              {currentTab === "garden" && (
+                <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
+                  <MemoryGarden store={store} onNavigate={handleNavigate} />
+                </div>
+              )}
 
               {currentTab === "appointments" && <AppointmentsView store={store} />}
 
@@ -556,8 +594,9 @@ export function MemoryBondApp() {
               )}
 
               {currentTab === "settings" && <SettingsView store={store} />}
-              </motion.div>
-            </AnimatePresence>
+                </motion.div>
+              </AnimatePresence>
+            </SafeRouteErrorBoundary>
           </main>
         </div>
 
@@ -590,6 +629,7 @@ export function MemoryBondApp() {
           onClose={() => setIsVoiceOpen(false)}
           store={store}
           onNavigate={handleNavigate}
+          activeTab={currentTab}
         />
 
         <NotificationDrawer

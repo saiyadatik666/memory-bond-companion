@@ -44,6 +44,7 @@ export function WordMemory({
   cycleNumber = 1,
   cycleSeed = 0,
   adaptiveDifficulty = "medium",
+  timerEnabled = false,
 }: {
   onComplete: (score: number, total: number, extra?: any) => void;
   level?: number;
@@ -52,6 +53,7 @@ export function WordMemory({
   cycleSeed?: number;
   adaptiveDifficulty?: string;
   memoryCues?: any[];
+  timerEnabled?: boolean;
 }) {
   const { lang } = useI18n();
   const cycleOffset = (cycleNumber - 1) * 3;
@@ -85,7 +87,7 @@ export function WordMemory({
   }, [level, nerState, cycleNumber, adaptiveDifficulty]);
 
   useEffect(() => {
-    if (phase !== "read") return;
+    if (phase !== "read" || !timerEnabled) return;
     if (countdown <= 0) {
       setPhase("recall");
       recallStartRef.current = Date.now();
@@ -93,7 +95,7 @@ export function WordMemory({
     }
     const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
-  }, [countdown, phase]);
+  }, [countdown, phase, timerEnabled]);
 
   const toggleWord = (word: string) => {
     if (phase !== "recall" || isSubmittingRef.current) return;

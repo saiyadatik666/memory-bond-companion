@@ -55,6 +55,7 @@ export const SENIOR_ALLOWED_TABS: readonly string[] = [
   "cues",
   "social",
   "routine",
+  "garden",
   "cultural",
   "reminders",
   "settings",
@@ -77,6 +78,7 @@ export const CAREGIVER_ALLOWED_TABS: readonly string[] = [
   "family",
   "family_tree",
   "routine",
+  "garden",
   "cultural",
   "reminders",
   "settings",
@@ -92,11 +94,12 @@ const CAREGIVER_ALLOWED_SET = new Set(CAREGIVER_ALLOWED_TABS);
  * Checks whether a given tab is authorized for the active user role.
  */
 export function isTabAuthorized(role: UserRole | string, tab: string): boolean {
+  const baseTab = String(tab || "").split(":")[0]?.trim() || "";
   if (role === "senior") {
-    return SENIOR_ALLOWED_SET.has(tab);
+    return SENIOR_ALLOWED_SET.has(baseTab);
   }
   if (role === "caregiver" || role === "healthcare_worker" || role === "admin") {
-    return CAREGIVER_ALLOWED_SET.has(tab);
+    return CAREGIVER_ALLOWED_SET.has(baseTab);
   }
   return false;
 }

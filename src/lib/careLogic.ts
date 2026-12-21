@@ -1,0 +1,577 @@
+/**
+ * Pure, testable care-logic helpers shared across Medicines, Appointments,
+ * Navigation, Alert Delivery Status, and Dementia-Friendly Activity Feedback.
+ *
+ * Single source of truth for:
+ * - Medicine stock / days-remaining math and consistent refill wording
+ * - Per-scheduled-dose status & duplicate-completion prevention (local timezone)
+ * - Missed-dose audit (logged missed/skipped + unlogged past-due slots)
+ * - Prescription input validation (no silent fake prescription defaults)
+ * - Timezone-safe appointment status (never auto-marking past as completed)
+ * - Truthful notification/alert delivery receipt wording
+ * - Parameterized navigation targets (e.g., "games:card_match", "garden")
+ * - Warm, non-judgmental engagement feedback (non-diagnostic, no punitive streaks)
+ */
+
+export type DeliveryStatus =
+  | "local_only"
+  | "queued_offline"
+  | "browser_shown"
+  | "demo_simulated"
+  | "acknowledged";
+
+export interface MedicineLike {
+  id: string;
+  name: string;
+  dosage: string;
+  unit: string;
+  stock: number;
+  daily_usage: number;
+  refill_threshold: number;
+  warn_days: number;
+  times: string[];
+}
+
+export interface MedicineLogLike {
+  id: string;
+  medicine_id: string;
+  scheduled_time: string | null;
+  dose_date?: string;
+  status: "taken" | "missed" | "skipped";
+  taken_at: string;
+  delivery_status?: DeliveryStatus;
+}
+
+export interface AppointmentLike {
+  id: string;
+  title: string;
+  kind: "doctor" | "hospital" | "test" | "family" | "other";
+  date: string;
+  time: string;
+  location: string;
+  notes: string;
+  status?: "scheduled" | "completed" | "cancelled";
+  completed_at?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Local Timezone Date Helpers (avoids UTC midnight shift bugs)
+// ---------------------------------------------------------------------------
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function normalizeSlotTime(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function parseLocalDateTime(dateStr: string, timeStr = "00:00"): Date | null {
+  const dm = String(dateStr || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dm) return null;
+  const year = Number(dm[1]);
+  const month = Number(dm[2]) - 1;
+  const day = Number(dm[3]);
+
+  const tm = String(timeStr || "00:00").trim().match(/^(\d{1,2}):(\d{2})$/);
+  const hour = tm ? Number(tm[1]) : 0;
+  const minute = tm ? Number(tm[2]) : 0;
+
+  const dt = new Date(year, month, day, hour, minute, 0, 0);
+  if (Number.isNaN(dt.getTime())) return null;
+  if (dt.getFullYear() !== year || dt.getMonth() !== month || dt.getDate() !== day) {
+    return null;
+  }
+  return dt;
+}
+
+export function formatLocalDate(dateStr: string, locale = "en-IN"): string {
+  const dt = parseLocalDateTime(dateStr, "12:00");
+  if (!dt) return dateStr;
+  return dt.toLocaleDateString(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 2. Medicine Stock & Refill Summary (Single Source of Truth)
+// ---------------------------------------------------------------------------
+
+export interface MedicineStockMetrics {
+  stock: number;
+  declaredDailyUsage: number;
+  effectiveDailyUsage: number;
+  scheduleSlotCount: number;
+  scheduleMismatch: boolean;
+  daysRemaining: number;
+  exactDaysRemaining: number;
+  isOutOfStock: boolean;
+  isLowStock: boolean;
+  supplyLabelEn: string;
+  supplyLabelHi: string;
+}
+
+export function getMedicineStockMetrics(med: MedicineLike): MedicineStockMetrics {
+  const stock = Math.max(0, Number.isFinite(med.stock) ? med.stock : 0);
+  const declaredDailyUsage = Number.isFinite(med.daily_usage) && med.daily_usage > 0 ? med.daily_usage : 0;
+  const scheduleSlotCount = Array.isArray(med.times)
+    ? med.times.map((t) => normalizeSlotTime(t)).filter(Boolean).length
+    : 0;
+
+  const scheduleMismatch =
+    declaredDailyUsage > 0 && scheduleSlotCount > 0 && declaredDailyUsage < scheduleSlotCount;
+
+  const effectiveDailyUsage =
+    declaredDailyUsage > 0 && scheduleSlotCount > 0
+      ? Math.max(declaredDailyUsage, scheduleSlotCount)
+      : declaredDailyUsage || scheduleSlotCount || 1;
+
+  const exactDaysRemaining = stock / effectiveDailyUsage;
+  const daysRemaining = Math.floor(exactDaysRemaining);
+  const isOutOfStock = stock <= 0;
+  const warnThresholdDays = Number.isFinite(med.warn_days) && med.warn_days > 0 ? med.warn_days : 3;
+  const refillThresholdUnits =
+    Number.isFinite(med.refill_threshold) && med.refill_threshold >= 0 ? med.refill_threshold : 0;
+
+  const isLowStock =
+    isOutOfStock || stock <= refillThresholdUnits || daysRemaining <= warnThresholdDays;
+
+  const supplyLabelEn = isOutOfStock
+    ? "Out of stock (0 days)"
+    : daysRemaining === 1
+      ? "~1 day left"
+      : `~${daysRemaining} days left`;
+
+  const supplyLabelHi = isOutOfStock
+    ? "स्टॉक समाप्त (0 दिन)"
+    : daysRemaining === 1
+      ? "~1 दिन शेष"
+      : `~${daysRemaining} दिन शेष`;
+
+  return {
+    stock,
+    declaredDailyUsage,
+    effectiveDailyUsage,
+    scheduleSlotCount,
+    scheduleMismatch,
+    daysRemaining,
+    exactDaysRemaining,
+    isOutOfStock,
+    isLowStock,
+    supplyLabelEn,
+    supplyLabelHi,
+  };
+}
+
+export interface LowStockBannerSummary {
+  count: number;
+  minDays: number;
+  maxDays: number;
+  rangeLabel: string;
+  headline: string;
+  subline: string;
+}
+
+export function getLowStockBannerSummary(
+  meds: MedicineLike[],
+  lang = "en",
+): LowStockBannerSummary {
+  const isHi = lang === "hi";
+  const metrics = meds.map((m) => getMedicineStockMetrics(m));
+  if (metrics.length === 0) {
+    return {
+      count: 0,
+      minDays: 0,
+      maxDays: 0,
+      rangeLabel: "",
+      headline: "",
+      subline: "",
+    };
+  }
+
+  const days = metrics.map((m) => m.daysRemaining);
+  const minDays = Math.min(...days);
+  const maxDays = Math.max(...days);
+
+  let rangeLabel: string;
+  if (maxDays === 0) {
+    rangeLabel = isHi ? "स्टॉक समाप्त (0 दिन)" : "out of stock (0 days remaining)";
+  } else if (minDays === maxDays) {
+    rangeLabel = isHi
+      ? `लगभग ${minDays} दिन शेष`
+      : `~${minDays} day${minDays === 1 ? "" : "s"} remaining`;
+  } else {
+    rangeLabel = isHi
+      ? `लगभग ${minDays}–${maxDays} दिन शेष`
+      : `~${minDays}–${maxDays} days remaining`;
+  }
+
+  const headline = isHi
+    ? `रिफिल अनुस्मारक: ${metrics.length} दवा कम है (${rangeLabel})`
+    : `Refill Reminder: ${metrics.length} medicine${metrics.length === 1 ? "" : "s"} running low (${rangeLabel})`;
+
+  const subline = isHi
+    ? "कृपया समय पर रिफिल की व्यवस्था करें। ध्यान दें: इस ऐप में दर्ज रिफिल अलर्ट तब तक केवल इसी डिवाइस पर सेव रहते हैं जब तक लाइव केयरगिवर सिंक जुड़ा न हो।"
+    : "Please plan a refill soon. Note: refill alerts recorded here remain local on this device unless connected to a live caregiver notification service.";
+
+  return {
+    count: metrics.length,
+    minDays,
+    maxDays,
+    rangeLabel,
+    headline,
+    subline,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Per-Scheduled-Dose Status & Duplicate Completion Guard
+// ---------------------------------------------------------------------------
+
+export type DoseSlotState = "taken" | "missed" | "skipped" | "overdue" | "due_now" | "upcoming";
+
+export interface MedicineSlotStatus {
+  slotTime: string;
+  status: DoseSlotState;
+  log?: MedicineLogLike;
+}
+
+export interface MedicineDailyDoseSummary {
+  dateKey: string;
+  slots: MedicineSlotStatus[];
+  takenCount: number;
+  allSlotsTaken: boolean;
+  nextPendingSlot: string | null;
+  hasOverdueUnlogged: boolean;
+}
+
+function getLogLocalDateKey(log: MedicineLogLike): string {
+  if (log.dose_date && /^\d{4}-\d{2}-\d{2}$/.test(log.dose_date)) {
+    return log.dose_date;
+  }
+  const dt = new Date(log.taken_at);
+  if (Number.isNaN(dt.getTime())) return "";
+  return getLocalDateKey(dt);
+}
+
+export function getMedicineSlotStatuses(
+  med: MedicineLike,
+  logs: MedicineLogLike[],
+  now: Date = new Date(),
+): MedicineDailyDoseSummary {
+  const dateKey = getLocalDateKey(now);
+  const rawSlots = (med.times || [])
+    .map((t) => normalizeSlotTime(t))
+    .filter((t): t is string => Boolean(t));
+  const orderedSlots = Array.from(new Set(rawSlots)).sort();
+  const effectiveSlots = orderedSlots.length > 0 ? orderedSlots : ["09:00"];
+
+  const todaysLogs = logs.filter(
+    (l) => l.medicine_id === med.id && getLogLocalDateKey(l) === dateKey,
+  );
+
+  const slots: MedicineSlotStatus[] = effectiveSlots.map((slotTime) => {
+    // Prefer exact scheduled slot match; for single-slot legacy logs without HH:mm, match safely
+    let matched = todaysLogs.find((l) => normalizeSlotTime(l.scheduled_time) === slotTime);
+    if (!matched && effectiveSlots.length === 1) {
+      matched = todaysLogs.find((l) => !normalizeSlotTime(l.scheduled_time));
+    }
+
+    if (matched) {
+      return { slotTime, status: matched.status, log: matched };
+    }
+
+    const slotDt = parseLocalDateTime(dateKey, slotTime);
+    if (slotDt) {
+      const diffMins = (now.getTime() - slotDt.getTime()) / 60000;
+      if (diffMins > 30) {
+        return { slotTime, status: "overdue" };
+      }
+      if (diffMins >= -30 && diffMins <= 30) {
+        return { slotTime, status: "due_now" };
+      }
+    }
+    return { slotTime, status: "upcoming" };
+  });
+
+  const takenCount = slots.filter((s) => s.status === "taken").length;
+  const allSlotsTaken = slots.length > 0 && takenCount === slots.length;
+  const nextPending =
+    slots.find((s) => s.status !== "taken")?.slotTime ?? null;
+  const hasOverdueUnlogged = slots.some((s) => s.status === "overdue");
+
+  return {
+    dateKey,
+    slots,
+    takenCount,
+    allSlotsTaken,
+    nextPendingSlot: nextPending,
+    hasOverdueUnlogged,
+  };
+}
+
+export function canRecordDose(
+  med: MedicineLike,
+  logs: MedicineLogLike[],
+  slotTime: string,
+  status: "taken" | "missed" | "skipped",
+  now: Date = new Date(),
+): boolean {
+  const normalized = normalizeSlotTime(slotTime) || normalizeSlotTime(med.times?.[0]) || "09:00";
+  const summary = getMedicineSlotStatuses(med, logs, now);
+  const slot = summary.slots.find((s) => s.slotTime === normalized);
+  if (!slot) return true;
+  if (status === "taken" && slot.status === "taken") {
+    return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Missed-Dose Audit (today's logged missed/skipped + overdue unlogged)
+// ---------------------------------------------------------------------------
+
+export interface MissedDoseAuditItem {
+  key: string;
+  medicineId: string;
+  medicineName: string;
+  dosage: string;
+  slotTime: string;
+  dateKey: string;
+  auditType: "logged_missed" | "logged_skipped" | "unlogged_overdue";
+  loggedAt?: string;
+}
+
+export function getMissedDoseAudit(
+  meds: MedicineLike[],
+  logs: MedicineLogLike[],
+  now: Date = new Date(),
+): MissedDoseAuditItem[] {
+  const dateKey = getLocalDateKey(now);
+  const items: MissedDoseAuditItem[] = [];
+
+  for (const med of meds) {
+    const summary = getMedicineSlotStatuses(med, logs, now);
+    for (const slot of summary.slots) {
+      if (slot.status === "overdue") {
+        items.push({
+          key: `${med.id}-${dateKey}-${slot.slotTime}-unlogged`,
+          medicineId: med.id,
+          medicineName: med.name,
+          dosage: med.dosage,
+          slotTime: slot.slotTime,
+          dateKey,
+          auditType: "unlogged_overdue",
+        });
+      } else if (slot.status === "missed") {
+        items.push({
+          key: `${med.id}-${dateKey}-${slot.slotTime}-missed`,
+          medicineId: med.id,
+          medicineName: med.name,
+          dosage: med.dosage,
+          slotTime: slot.slotTime,
+          dateKey,
+          auditType: "logged_missed",
+          loggedAt: slot.log?.taken_at,
+        });
+      } else if (slot.status === "skipped") {
+        items.push({
+          key: `${med.id}-${dateKey}-${slot.slotTime}-skipped`,
+          medicineId: med.id,
+          medicineName: med.name,
+          dosage: med.dosage,
+          slotTime: slot.slotTime,
+          dateKey,
+          auditType: "logged_skipped",
+          loggedAt: slot.log?.taken_at,
+        });
+      }
+    }
+  }
+
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// 5. New Prescription Safety Validation (no silent fake defaults)
+// ---------------------------------------------------------------------------
+
+export interface NewMedicineValidationResult {
+  valid: boolean;
+  parsedTimes: string[];
+  errors: {
+    name?: string;
+    dosage?: string;
+    times?: string;
+    stock?: string;
+    dailyUsage?: string;
+  };
+}
+
+export function validateNewMedicineInput(input: {
+  name: string;
+  dosage: string;
+  timesStr: string;
+  stock: number;
+  dailyUsage: number;
+}): NewMedicineValidationResult {
+  const errors: NewMedicineValidationResult["errors"] = {};
+  if (!input.name || !input.name.trim()) {
+    errors.name = "Medicine name is required.";
+  }
+  if (!input.dosage || !input.dosage.trim()) {
+    errors.dosage = "Enter exact dosage from the prescription.";
+  }
+
+  const rawTimes = String(input.timesStr || "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const parsedTimes = rawTimes
+    .map((t) => normalizeSlotTime(t))
+    .filter((t): t is string => Boolean(t));
+
+  if (rawTimes.length === 0 || parsedTimes.length !== rawTimes.length) {
+    errors.times = "Enter valid 24-hour times separated by commas (e.g. 08:30, 20:30).";
+  }
+  if (!Number.isFinite(input.stock) || input.stock < 0) {
+    errors.stock = "Stock must be 0 or greater.";
+  }
+  if (!Number.isFinite(input.dailyUsage) || input.dailyUsage <= 0) {
+    errors.dailyUsage = "Daily usage must be at least 1.";
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    parsedTimes: Array.from(new Set(parsedTimes)).sort(),
+    errors,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Timezone-Aware Appointment Status (NEVER auto-marks completed)
+// ---------------------------------------------------------------------------
+
+export type AppointmentTemporalStatus =
+  | "completed"
+  | "cancelled"
+  | "past_unconfirmed"
+  | "today"
+  | "upcoming";
+
+export function getAppointmentTemporalStatus(
+  app: AppointmentLike,
+  now: Date = new Date(),
+): AppointmentTemporalStatus {
+  if (app.status === "completed") return "completed";
+  if (app.status === "cancelled") return "cancelled";
+
+  const todayKey = getLocalDateKey(now);
+  const appDt = parseLocalDateTime(app.date, app.time || "23:59");
+  if (!appDt) return "upcoming";
+
+  if (app.date < todayKey) return "past_unconfirmed";
+  if (app.date === todayKey) {
+    // Same local day: past time is flagged unconfirmed rather than silently completed
+    if (appDt.getTime() < now.getTime()) return "past_unconfirmed";
+    return "today";
+  }
+  return "upcoming";
+}
+
+// ---------------------------------------------------------------------------
+// 7. Truthful Notification / Delivery Status Labels
+// ---------------------------------------------------------------------------
+
+export function formatDeliveryStatusLabel(
+  status: DeliveryStatus | undefined,
+  isOnline: boolean,
+  lang = "en",
+): string {
+  const isHi = lang === "hi";
+  if (!isOnline || status === "queued_offline") {
+    return isHi ? "ऑफ़लाइन — स्थानीय रूप से कतार में" : "Offline — queued locally (not sent)";
+  }
+  switch (status) {
+    case "acknowledged":
+      return isHi ? "केयरगिवर द्वारा देखा गया" : "Acknowledged by caregiver";
+    case "browser_shown":
+      return isHi ? "इस डिवाइस पर अलर्ट दिखाया गया" : "Shown on this device only";
+    case "demo_simulated":
+      return isHi ? "डेमो सिमुलेशन — कोई वास्तविक अलर्ट नहीं भेजा गया" : "Demo simulation — no live alert sent";
+    case "local_only":
+    default:
+      return isHi ? "केवल स्थानीय रूप से सहेजा गया (पुश डिलीवरी अप्रमाणित)" : "Saved locally only (no remote receipt)";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Parameterized Navigation Helper
+// ---------------------------------------------------------------------------
+
+export function parseNavigationTarget(rawTarget: string): { tab: string; gameId: string | null } {
+  const cleaned = String(rawTarget || "").trim();
+  const idx = cleaned.indexOf(":");
+  if (idx === -1) {
+    return { tab: cleaned, gameId: null };
+  }
+  const tab = cleaned.slice(0, idx).trim();
+  const param = cleaned.slice(idx + 1).trim();
+  return {
+    tab,
+    gameId: param.length > 0 ? param : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 9. Warm, Non-Judgmental Activity Feedback (non-diagnostic, no streaks)
+// ---------------------------------------------------------------------------
+
+export function getGentleActivityFeedback(
+  accuracy: number,
+  lang = "en",
+): { headline: string; message: string } {
+  const isHi = lang === "hi";
+  const isGu = lang === "gu";
+  if (accuracy >= 80) {
+    return {
+      headline: isHi ? "बहुत सुंदर प्रयास!" : isGu ? "સુંદર પ્રયાસ!" : "Lovely session!",
+      message: isHi
+        ? "आपने शांत मन से पूरा किया। यह केवल आनंद और स्मृति सहायता के लिए है।"
+        : isGu
+          ? "તમે શાંતિથી પૂરું કર્યું. આ ફક્ત આનંદ અને સ્મૃતિ સહાય માટે છે."
+          : "You completed this at your own calm pace. This activity is for gentle engagement and memory support.",
+    };
+  }
+  if (accuracy >= 50) {
+    return {
+      headline: isHi ? "अच्छा लगा आपके साथ खेलकर!" : isGu ? "તમારી સાથે રમીને આનંદ થયો!" : "Wonderful time together!",
+      message: isHi
+        ? "हर छोटा अभ्यास मायने रखता है। जब मन हो तब दोबारा या आरामदायक स्तर पर प्रयास करें।"
+        : isGu
+          ? "દરેક નાનો પ્રયાસ મહત્વનો છે. જ્યારે મન થાય ત્યારે ફરી રમો."
+          : "Every calm moment counts. You can revisit anytime, try a hint, or pick a gentler pace.",
+    };
+  }
+  return {
+    headline: isHi ? "कोई बात नहीं, कोशिश जारी रखें!" : isGu ? "કોઈ વાંધો નહીં, સરસ પ્રયાસ!" : "Thank you for joining in!",
+    message: isHi
+      ? "यहाँ कोई हार-जीत या समय का दबाव नहीं है। जब चाहें आराम से फिर से शुरू करें।"
+      : isGu
+        ? "અહીં કોઈ દબાણ નથી. જ્યારે મન થાય ત્યારે ફરીથી આરામથી શરૂ કરો."
+        : "There is no pressure and no score to worry about here. Take a breath and play again whenever you feel like it.",
+  };
+}

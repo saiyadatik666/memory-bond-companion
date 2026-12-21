@@ -25,6 +25,7 @@ export interface NERCulturalMemoryGameProps {
   adaptiveDifficulty?: "easy" | "medium" | "challenging";
   cycleNumber?: number;
   cycleSeed?: number;
+  timerEnabled?: boolean;
 }
 
 export function NERCulturalMemoryGame({
@@ -34,6 +35,7 @@ export function NERCulturalMemoryGame({
   adaptiveDifficulty = "medium",
   cycleNumber = 1,
   cycleSeed = 0,
+  timerEnabled = false,
 }: NERCulturalMemoryGameProps) {
   const { lang, speechLocale } = useI18n();
 
@@ -141,6 +143,10 @@ export function NERCulturalMemoryGame({
 
     if (timerRef.current) clearInterval(timerRef.current);
 
+    if (!timerEnabled) {
+      return;
+    }
+
     timerRef.current = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -155,7 +161,7 @@ export function NERCulturalMemoryGame({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [level, baseObsTime]);
+  }, [level, baseObsTime, timerEnabled]);
 
   const handleSelectOption = (item: CulturalItemDetail) => {
     if (isAnswerChecked || isSubmittingRef.current) return;

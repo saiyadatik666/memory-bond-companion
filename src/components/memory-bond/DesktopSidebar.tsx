@@ -59,7 +59,7 @@ export function DesktopSidebar({
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
     { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
     { id: "journal", label: t("journal") || "Memories", icon: Heart },
-    { id: "routine", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
+    { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
     { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
   ];
 
@@ -72,6 +72,7 @@ export function DesktopSidebar({
     { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
     { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
     { id: "routine", label: t("routine") || "Daily Routine", icon: Sun },
+    { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
     { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
   ];
 

@@ -72,6 +72,7 @@ export interface PatternRecallProps {
   cycleNumber?: number;
   cycleSeed?: number;
   adaptiveDifficulty?: "easy" | "medium" | "challenging";
+  timerEnabled?: boolean;
 }
 
 export function PatternRecall({
@@ -81,6 +82,7 @@ export function PatternRecall({
   cycleNumber = 1,
   cycleSeed = 0,
   adaptiveDifficulty = "medium",
+  timerEnabled = false,
 }: PatternRecallProps) {
   const { lang, speechLocale, gameStrings } = useI18n();
 
@@ -250,9 +252,9 @@ export function PatternRecall({
     generatePattern();
   }, [level, cycleNumber, adaptiveDifficulty]);
 
-  // Observation Timer
+  // Observation Timer — ONLY runs when user explicitly enables optional timer
   useEffect(() => {
-    if (phase !== "observe") return;
+    if (phase !== "observe" || !timerEnabled) return;
     if (countdown <= 0) {
       setPhase("recall");
       startTimeRef.current = Date.now();
@@ -262,7 +264,7 @@ export function PatternRecall({
       setCountdown((prev) => prev - 1);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [countdown, phase]);
+  }, [countdown, phase, timerEnabled]);
 
   // Skip observation early if user is ready
   const handleReadyToRecall = () => {

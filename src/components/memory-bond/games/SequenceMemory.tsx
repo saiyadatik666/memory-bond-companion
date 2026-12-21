@@ -9,6 +9,7 @@ export function SequenceMemory({
   cycleNumber = 1,
   cycleSeed = 0,
   adaptiveDifficulty = "medium",
+  timerEnabled = false,
 }: {
   onComplete: (score: number, total: number, extra?: any) => void;
   level?: number;
@@ -17,6 +18,7 @@ export function SequenceMemory({
   adaptiveDifficulty?: string;
   nerState?: string;
   memoryCues?: any[];
+  timerEnabled?: boolean;
 }) {
   const { lang, gameStrings } = useI18n();
 
@@ -63,7 +65,7 @@ export function SequenceMemory({
   }, [level, cycleNumber, adaptiveDifficulty]);
 
   useEffect(() => {
-    if (phase !== "show") return;
+    if (phase !== "show" || !timerEnabled) return;
     if (countdown <= 0) {
       startTimeRef.current = Date.now();
       setPhase("input");
@@ -71,7 +73,7 @@ export function SequenceMemory({
     }
     const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
-  }, [countdown, phase]);
+  }, [countdown, phase, timerEnabled]);
 
   const handleKey = (num: number) => {
     if (userInput.length < digits.length) {
