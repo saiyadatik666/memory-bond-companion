@@ -60,6 +60,8 @@ export interface SelectedSearchLocation {
   longitude: number;
   displayName: string;
   placeId?: string;
+  categoryLabel?: string;
+  placeType?: string;
   source: "gps" | "manual" | "voice" | "fallback";
 }
 

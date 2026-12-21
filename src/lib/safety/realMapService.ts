@@ -153,59 +153,126 @@ export function calculateDistanceKm(from: LatLng, to: LatLng): number {
 // 2. Real Geocoding & Place Search (OpenStreetMap Nominatim)
 // ---------------------------------------------------------------------------
 
+async function fetchWithTimeout(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = 8000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatCategoryLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.replace(/_/g, " ").trim();
+  if (!cleaned || cleaned === "yes") return undefined;
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/**
+ * Parses a GeoJSON feature from Photon (Komoot OpenStreetMap) into a structured
+ * SelectedSearchLocation covering villages, hamlets, streets, hospitals, stores,
+ * landmarks, and cities anywhere in the world.
+ */
+export function parsePhotonFeature(feature: any): SelectedSearchLocation | null {
+  const coords = feature?.geometry?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const lon = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+  const p = feature?.properties || {};
+  const city =
+    p.city || p.town || p.village || p.hamlet || p.locality || p.district || p.county || p.name || "";
+  const state = p.state || p.county || "";
+  const country = p.country || "";
+  const primaryName =
+    p.name ||
+    [p.housenumber, p.street].filter(Boolean).join(" ") ||
+    city ||
+    state ||
+    country ||
+    "Location";
+
+  const displayParts: string[] = [];
+  const pushUnique = (val?: string) => {
+    const clean = typeof val === "string" ? val.trim() : "";
+    if (!clean) return;
+    if (!displayParts.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
+      displayParts.push(clean);
+    }
+  };
+  pushUnique(primaryName);
+  pushUnique(p.street ? [p.housenumber, p.street].filter(Boolean).join(" ") : "");
+  pushUnique(p.district || p.locality);
+  pushUnique(p.city || p.town || p.village || p.hamlet);
+  pushUnique(p.state);
+  pushUnique(p.postcode);
+  pushUnique(p.country);
+
+  const osmVal = String(p.osm_value || p.type || "");
+  const osmKey = String(p.osm_key || "");
+  const categoryLabel =
+    formatCategoryLabel(osmVal) || formatCategoryLabel(osmKey) || undefined;
+
+  return {
+    name: primaryName,
+    city: city || primaryName,
+    state,
+    country,
+    latitude: lat,
+    longitude: lon,
+    displayName: displayParts.join(", ") || primaryName,
+    placeId: p.osm_id ? `photon-${p.osm_key || "p"}-${p.osm_id}` : undefined,
+    categoryLabel,
+    placeType: osmVal || osmKey || undefined,
+    source: "manual",
+  };
+}
+
+function deduplicateLocations(items: SelectedSearchLocation[]): SelectedSearchLocation[] {
+  const seen = new Set<string>();
+  const out: SelectedSearchLocation[] = [];
+  for (const item of items) {
+    const key = `${item.name.trim().toLowerCase()}|${item.latitude.toFixed(2)}|${item.longitude.toFixed(2)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export async function searchPlacesNominatim(
   query: string,
   nearLat?: number,
   nearLng?: number
 ): Promise<PlaceSearchResult[]> {
-  const cleanQ = query.trim();
+  const cleanQ = sanitizeSearchQuery(query);
   if (!cleanQ || cleanQ.length < 2) return [];
 
-  try {
-    // Strictly restrict place search to India (Requirement 1)
-    let url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-      cleanQ
-    )}&limit=8&addressdetails=1&countrycodes=in`;
-
-    // Bias search toward user's local Indian position if available
-    if (nearLat !== undefined && nearLng !== undefined && isInsideIndia(nearLat, nearLng)) {
-      const delta = 1.5;
-      url += `&viewbox=${nearLng - delta},${nearLat + delta},${nearLng + delta},${nearLat - delta}`;
-    }
-
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-      },
-    });
-
-    if (!res.ok) {
-      return [];
-    }
-
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
-
-    return data
-      .map((item: any) => ({
-        id: String(item.place_id),
-        name: item.name || item.display_name.split(",")[0],
-        displayName: item.display_name,
-        lat: parseFloat(item.lat),
-        lng: parseFloat(item.lon),
-        type: item.type || "place",
-        category: item.class || "location",
-        address: item.display_name,
-      }))
-      .filter((item) => isInsideIndia(item.lat, item.lng));
-  } catch (err) {
-    console.warn("[RealMap] Geocoding lookup failed:", err);
-    return [];
-  }
+  const res = await searchLocationsWithStatus(
+    cleanQ,
+    nearLat !== undefined && nearLng !== undefined ? { lat: nearLat, lng: nearLng } : undefined
+  );
+  return res.results.map((loc, idx) => ({
+    id: loc.placeId || `loc-${idx}-${loc.latitude.toFixed(4)}`,
+    name: loc.name,
+    displayName: loc.displayName,
+    lat: loc.latitude,
+    lng: loc.longitude,
+    type: loc.placeType || "place",
+    category: loc.categoryLabel || "location",
+    address: loc.displayName,
+  }));
 }
 
 // ---------------------------------------------------------------------------
-// Real Geocoding & Place Search (OpenStreetMap Nominatim)
+// Real Geocoding & Place Search (Worldwide: Photon + Nominatim + Open-Meteo)
 // Exported as both searchPlacesNominatim and searchGeocodingOSM
 // ---------------------------------------------------------------------------
 export async function searchGeocodingOSM(
@@ -218,7 +285,7 @@ export async function searchGeocodingOSM(
 
 /**
  * Parses a raw Nominatim geocoding item into a structured SelectedSearchLocation
- * with explicit city, state, country, and coordinates as the source of truth.
+ * with explicit city, state, country, category, and coordinates worldwide.
  */
 export function parseNominatimPlace(item: any): SelectedSearchLocation {
   const addr = item.address || {};
@@ -226,14 +293,18 @@ export function parseNominatimPlace(item: any): SelectedSearchLocation {
     addr.city ||
     addr.town ||
     addr.village ||
+    addr.hamlet ||
+    addr.suburb ||
     addr.municipality ||
     addr.county ||
     addr.state_district ||
     item.name ||
-    item.display_name.split(",")[0].trim();
+    (item.display_name || "").split(",")[0].trim();
   const state = addr.state || "";
-  const country = addr.country || "India";
-  const name = item.name || city;
+  const country = addr.country || "";
+  const name = item.name || (item.display_name || "").split(",")[0].trim() || city;
+  const categoryLabel =
+    formatCategoryLabel(item.type) || formatCategoryLabel(item.class) || undefined;
 
   return {
     name,
@@ -244,6 +315,8 @@ export function parseNominatimPlace(item: any): SelectedSearchLocation {
     longitude: parseFloat(item.lon),
     displayName: item.display_name,
     placeId: String(item.place_id || ""),
+    categoryLabel,
+    placeType: item.type || item.class || undefined,
     source: "manual",
   };
 }
@@ -253,37 +326,59 @@ export interface LocationSearchResponse {
   results: SelectedSearchLocation[];
   errorMessage?: string;
   isOffline?: boolean;
-  source: "live_osm" | "live_openmeteo";
+  source: "live_photon" | "live_osm" | "live_openmeteo" | "live_merged";
+}
+
+async function searchLocationsPhoton(
+  cleanQ: string,
+  bias?: { lat: number; lng: number }
+): Promise<SelectedSearchLocation[] | null> {
+  try {
+    let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanQ)}&limit=10`;
+    // Apply gentle location bias so nearby hospitals/stores rank high without blocking global places
+    if (bias && Number.isFinite(bias.lat) && Number.isFinite(bias.lng)) {
+      url += `&lat=${bias.lat.toFixed(4)}&lon=${bias.lng.toFixed(4)}&location_bias_scale=0.3`;
+    }
+    const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 7500);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const parsed: SelectedSearchLocation[] = [];
+    for (const f of features) {
+      const loc = parsePhotonFeature(f);
+      if (loc) parsed.push(loc);
+    }
+    return parsed;
+  } catch (err) {
+    console.warn("[RealMap] Photon geocoding failed:", err);
+    return null;
+  }
 }
 
 async function searchLocationsOpenMeteo(cleanQ: string): Promise<SelectedSearchLocation[] | null> {
   try {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
       cleanQ
-    )}&count=8&language=en&format=json`;
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    )}&count=10&language=en&format=json`;
+    const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 7500);
     if (!res.ok) return null;
     const data = await res.json();
     const list = Array.isArray(data?.results) ? data.results : [];
-    const indian = list.filter(
-      (item: any) =>
-        item &&
-        typeof item.latitude === "number" &&
-        typeof item.longitude === "number" &&
-        (String(item.country_code || "").toUpperCase() === "IN" ||
-          isInsideIndia(item.latitude, item.longitude))
-    );
-    return indian.map((item: any) => ({
-      name: String(item.name || cleanQ),
-      city: String(item.name || cleanQ),
-      state: String(item.admin1 || ""),
-      country: String(item.country || "India"),
-      latitude: item.latitude,
-      longitude: item.longitude,
-      displayName: [item.name, item.admin1, item.country || "India"].filter(Boolean).join(", "),
-      placeId: String(item.id || ""),
-      source: "manual" as const,
-    }));
+    return list
+      .filter((item: any) => item && typeof item.latitude === "number" && typeof item.longitude === "number")
+      .map((item: any) => ({
+        name: String(item.name || cleanQ),
+        city: String(item.name || cleanQ),
+        state: String(item.admin1 || ""),
+        country: String(item.country || ""),
+        latitude: item.latitude,
+        longitude: item.longitude,
+        displayName: [item.name, item.admin2, item.admin1, item.country].filter(Boolean).join(", "),
+        placeId: String(item.id || ""),
+        categoryLabel: item.feature_code?.startsWith("PPL") ? "City / Village" : formatCategoryLabel(item.feature_code),
+        placeType: item.feature_code || "place",
+        source: "manual" as const,
+      }));
   } catch (err) {
     console.warn("[RealMap] Open-Meteo geocoding fallback failed:", err);
     return null;
@@ -291,15 +386,20 @@ async function searchLocationsOpenMeteo(cleanQ: string): Promise<SelectedSearchL
 }
 
 /**
- * Searches locations in India with multi-provider live geocoding (Nominatim + Open-Meteo fallback)
- * and explicit status/error reporting so failures are never silently swallowed.
+ * Worldwide 3-Provider Live Geocoding Engine (FREE, NO API Key):
+ * 1. Photon (Komoot OSM) — fast, CORS-friendly, searches villages, hospitals, stores, streets & global cities
+ * 2. OpenStreetMap Nominatim — enriches or falls back for exact addresses, hamlets & POIs worldwide
+ * 3. Open-Meteo Geocoding API — fast global city/town fallback if OSM providers are rate-limited
+ *
+ * Returns honest status/error reporting so failures are never silently swallowed.
  */
 export async function searchLocationsWithStatus(
-  query: string
+  query: string,
+  bias?: { lat: number; lng: number }
 ): Promise<LocationSearchResponse> {
   const cleanQ = sanitizeSearchQuery(query);
   if (!cleanQ || cleanQ.length < 2) {
-    return { status: "empty", results: [], source: "live_osm" };
+    return { status: "empty", results: [], source: "live_photon" };
   }
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -307,54 +407,83 @@ export async function searchLocationsWithStatus(
       status: "error",
       results: [],
       isOffline: true,
-      errorMessage: "You appear to be offline. Connect to the internet to search live locations, or pick an offline city reference below.",
-      source: "live_osm",
+      errorMessage:
+        "You appear to be offline. Connect to the internet to search live worldwide locations, or pick an offline city reference below.",
+      source: "live_photon",
     };
   }
 
-  // Provider 1: OpenStreetMap Nominatim
-  let primaryFailed = false;
+  let collected: SelectedSearchLocation[] = [];
+  let photonFailed = false;
+  let osmFailed = false;
+
+  // Provider 1: Photon (Komoot OSM) — best for live typeahead of villages, hospitals, shops & global POIs
+  const photonResults = await searchLocationsPhoton(cleanQ, bias);
+  if (photonResults === null) {
+    photonFailed = true;
+  } else {
+    collected = deduplicateLocations([...collected, ...photonResults]);
+    if (collected.length >= 4) {
+      return { status: "ok", results: collected.slice(0, 10), source: "live_photon" };
+    }
+  }
+
+  // Provider 2: OpenStreetMap Nominatim worldwide (if Photon failed or returned < 4 results)
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       cleanQ
-    )}&limit=6&addressdetails=1&countrycodes=in`;
+    )}&limit=10&addressdetails=1`;
 
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 7500);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {
-        const results = data
-          .filter((item: any) => isInsideIndia(parseFloat(item.lat), parseFloat(item.lon)))
+        const parsed = data
+          .filter((item: any) => Number.isFinite(parseFloat(item.lat)) && Number.isFinite(parseFloat(item.lon)))
           .map(parseNominatimPlace);
-        if (results.length > 0) {
-          return { status: "ok", results, source: "live_osm" };
+        const before = collected.length;
+        collected = deduplicateLocations([...collected, ...parsed]);
+        if (collected.length > 0 && before === 0 && photonFailed) {
+          return { status: "ok", results: collected.slice(0, 10), source: "live_osm" };
+        }
+        if (collected.length > 0) {
+          return {
+            status: "ok",
+            results: collected.slice(0, 10),
+            source: before > 0 && collected.length > before ? "live_merged" : "live_photon",
+          };
         }
       }
     } else {
-      primaryFailed = true;
+      osmFailed = true;
     }
   } catch (err: unknown) {
-    primaryFailed = true;
-    console.warn("[RealMap] searchLocationsWithStatus failed:", err);
+    osmFailed = true;
+    console.warn("[RealMap] searchLocationsWithStatus Nominatim failed:", err);
   }
 
-  // Provider 2: Open-Meteo Geocoding API (fast, CORS-friendly, no User-Agent requirement)
+  // Provider 3: Open-Meteo Geocoding API worldwide (cities/towns fallback)
   const meteoResults = await searchLocationsOpenMeteo(cleanQ);
   if (meteoResults && meteoResults.length > 0) {
-    return { status: "ok", results: meteoResults, source: "live_openmeteo" };
+    collected = deduplicateLocations([...collected, ...meteoResults]);
+    return { status: "ok", results: collected.slice(0, 10), source: "live_openmeteo" };
   }
 
-  if (primaryFailed && meteoResults === null) {
+  if (photonFailed && osmFailed && meteoResults === null) {
     return {
       status: "error",
       results: [],
       errorMessage:
-        "Could not reach live location search services right now. Tap Retry or pick an offline city reference below.",
+        "Could not reach live location search services right now. Tap Retry, open in Google Maps, or pick an offline city reference below.",
       source: "live_osm",
     };
   }
 
-  return { status: "empty", results: [], source: primaryFailed ? "live_openmeteo" : "live_osm" };
+  return {
+    status: "empty",
+    results: [],
+    source: photonFailed ? (osmFailed ? "live_openmeteo" : "live_osm") : "live_photon",
+  };
 }
 
 /**
@@ -362,9 +491,10 @@ export async function searchLocationsWithStatus(
  * for the manual location search and voice search input.
  */
 export async function searchLocationsNominatim(
-  query: string
+  query: string,
+  bias?: { lat: number; lng: number }
 ): Promise<SelectedSearchLocation[]> {
-  const res = await searchLocationsWithStatus(query);
+  const res = await searchLocationsWithStatus(query, bias);
   return res.results;
 }
 
@@ -405,12 +535,6 @@ export async function calculateRouteOSRM(
   originName = "Current Location",
   destinationName = "Destination"
 ): Promise<RealRouteResult | null> {
-  // Routes must be restricted to destinations within India (Requirement 1)
-  if (!isInsideIndia(destination.lat, destination.lng)) {
-    console.warn("[RealMap] Route rejected: destination must be within India.");
-    return null;
-  }
-
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
 
@@ -664,13 +788,13 @@ export async function searchNearbyEmergencyFacilities(
     const delta = 0.25; // approx 25 km bounding box
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       facilityType
-    )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=10&addressdetails=1&countrycodes=in`;
+    )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=10&addressdetails=1`;
 
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         Accept: "application/json",
       },
-    });
+    }, 7500);
 
     if (!res.ok) return [];
 
@@ -699,7 +823,7 @@ export async function searchNearbyEmergencyFacilities(
           source: "OpenStreetMap Verified Facilities Directory",
         };
       })
-      .filter((item) => isInsideIndia(item.lat, item.lng))
+      .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng))
       .sort((a, b) => a.distanceKm - b.distanceKm);
   } catch (err) {
     console.warn("[RealMap] Emergency facility search failed:", err);
@@ -853,12 +977,12 @@ export async function searchNearbyHelpServices(
     const fetchPOIs = async (delta: number) => {
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
         meta.query
-      )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=25&addressdetails=1&countrycodes=in`;
-      const res = await fetch(url, {
+      )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=25&addressdetails=1`;
+      const res = await fetchWithTimeout(url, {
         headers: {
           Accept: "application/json",
         },
-      });
+      }, 7500);
       if (!res.ok) return [];
       const json = await res.json();
       return Array.isArray(json) ? json : [];
@@ -913,7 +1037,7 @@ export async function searchNearbyHelpServices(
           source: "OpenStreetMap Verified Facilities Directory",
         };
       })
-      .filter((item) => isInsideIndia(item.lat, item.lng));
+      .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
 
     // Sort strictly by distance ascending (Requirement 4)
     allMapped.sort((a, b) => a.distanceKm - b.distanceKm);
@@ -998,13 +1122,13 @@ export async function searchNearbyPOIs(
     const delta = 0.35; // approx 35-40 km bounding box
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       meta.query
-    )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=12&addressdetails=1&countrycodes=in`;
+    )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=12&addressdetails=1`;
 
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         Accept: "application/json",
       },
-    });
+    }, 7500);
 
     if (!res.ok) return [];
 
@@ -1032,7 +1156,7 @@ export async function searchNearbyPOIs(
           source: "OpenStreetMap Free Verified POI Directory",
         };
       })
-      .filter((item) => isInsideIndia(item.lat, item.lng));
+      .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
 
     places.sort((a, b) => a.distanceKm - b.distanceKm);
     nearbyCache.set(cacheKey, { timestamp: Date.now(), data: places });

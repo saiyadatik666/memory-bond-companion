@@ -551,6 +551,168 @@ async function run() {
     assert.equal(summary[6].minutes, 5);
   });
 
+  // -------------------------------------------------------------------------
+  // 15. Worldwide Multi-Provider Search (Villages, Hospitals, Stores, Global)
+  // -------------------------------------------------------------------------
+  await test("parsePhotonFeature parses village, hospital, store, and international landmark accurately", () => {
+    const village = mapSvc.parsePhotonFeature({
+      geometry: { coordinates: [72.39, 23.8] },
+      properties: {
+        osm_id: 101,
+        osm_key: "place",
+        osm_value: "village",
+        name: "Brahmanwada",
+        district: "Unjha",
+        state: "Gujarat",
+        country: "India",
+      },
+    });
+    assert.ok(village && village.name === "Brahmanwada" && village.categoryLabel === "Village");
+    assert.ok(village.displayName.includes("Unjha") && village.displayName.includes("Gujarat"));
+
+    const hospital = mapSvc.parsePhotonFeature({
+      geometry: { coordinates: [72.37, 23.6] },
+      properties: {
+        osm_id: 202,
+        osm_key: "amenity",
+        osm_value: "hospital",
+        name: "Civil Hospital Mahesana",
+        city: "Mahesana",
+        state: "Gujarat",
+        country: "India",
+      },
+    });
+    assert.ok(hospital && hospital.categoryLabel === "Hospital");
+
+    const store = mapSvc.parsePhotonFeature({
+      geometry: { coordinates: [72.57, 23.02] },
+      properties: {
+        osm_id: 303,
+        osm_key: "shop",
+        osm_value: "supermarket",
+        name: "DMart",
+        street: "SG Highway",
+        city: "Ahmedabad",
+        state: "Gujarat",
+        country: "India",
+      },
+    });
+    assert.ok(store && store.categoryLabel === "Supermarket" && store.displayName.includes("SG Highway"));
+
+    const eiffel = mapSvc.parsePhotonFeature({
+      geometry: { coordinates: [2.2945, 48.8584] },
+      properties: {
+        osm_id: 404,
+        osm_key: "tourism",
+        osm_value: "attraction",
+        name: "Eiffel Tower",
+        city: "Paris",
+        country: "France",
+      },
+    });
+    assert.ok(eiffel && eiffel.name === "Eiffel Tower" && eiffel.country === "France");
+  });
+
+  await test("searchLocationsWithStatus returns worldwide village, store & foreign city via Photon without India lock", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url: RequestInfo | URL) => {
+      const s = String(url);
+      if (s.includes("photon.komoot.io")) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [139.6917, 35.6895] },
+                properties: { osm_id: 1, osm_value: "city", name: "Tokyo", country: "Japan" },
+              },
+              {
+                geometry: { coordinates: [-0.1276, 51.5072] },
+                properties: { osm_id: 2, osm_value: "city", name: "London", country: "United Kingdom" },
+              },
+              {
+                geometry: { coordinates: [72.39, 23.8] },
+                properties: { osm_id: 3, osm_value: "village", name: "Kherva", state: "Gujarat", country: "India" },
+              },
+              {
+                geometry: { coordinates: [72.37, 23.6] },
+                properties: { osm_id: 4, osm_value: "hospital", name: "Apollo Hospital", city: "Ahmedabad", country: "India" },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${s}`);
+    };
+    try {
+      const res = await mapSvc.searchLocationsWithStatus("Tokyo", { lat: 23.59, lng: 72.36 });
+      assert.equal(res.status, "ok");
+      assert.equal(res.source, "live_photon");
+      assert.ok(res.results.some((r) => r.name === "Tokyo" && r.country === "Japan"));
+      assert.ok(res.results.some((r) => r.name === "London" && r.country === "United Kingdom"));
+      assert.ok(res.results.some((r) => r.name === "Kherva" && r.categoryLabel === "Village"));
+      assert.ok(res.results.some((r) => r.name === "Apollo Hospital" && r.categoryLabel === "Hospital"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("searchLocationsWithStatus merges & deduplicates Photon + Nominatim when Photon returns <4 matches", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url: RequestInfo | URL) => {
+      const s = String(url);
+      if (s.includes("photon.komoot.io")) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [72.37, 23.6] },
+                properties: { osm_id: 11, osm_value: "hospital", name: "Civil Hospital", city: "Mahesana", state: "Gujarat", country: "India" },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      if (s.includes("nominatim.openstreetmap.org")) {
+        assert.ok(!s.includes("countrycodes=in"), "Nominatim search must NOT lock to countrycodes=in");
+        return {
+          ok: true,
+          json: async () => [
+            {
+              place_id: 999,
+              name: "Civil Hospital",
+              display_name: "Civil Hospital, Mahesana, Gujarat, India",
+              lat: "23.60",
+              lon: "72.37",
+              type: "hospital",
+              address: { city: "Mahesana", state: "Gujarat", country: "India" },
+            },
+            {
+              place_id: 1000,
+              name: "Civil Hospital",
+              display_name: "Civil Hospital, London, United Kingdom",
+              lat: "51.50",
+              lon: "-0.12",
+              type: "hospital",
+              address: { city: "London", country: "United Kingdom" },
+            },
+          ],
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${s}`);
+    };
+    try {
+      const res = await mapSvc.searchLocationsWithStatus("Civil Hospital");
+      assert.equal(res.status, "ok");
+      assert.equal(res.source, "live_merged");
+      assert.equal(res.results.length, 2); // Duplicate Mahesana Civil Hospital removed!
+      assert.ok(res.results.some((r) => r.country === "United Kingdom"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

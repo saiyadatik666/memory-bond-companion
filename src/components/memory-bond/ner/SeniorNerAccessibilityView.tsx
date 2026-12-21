@@ -54,7 +54,6 @@ import {
   DEFAULT_INDIA_CENTER,
   DEFAULT_SELECTED_LOCATION,
   DEFAULT_NER_CENTER,
-  isInsideIndia,
 } from "@/lib/safety/realMapService";
 import {
   loadSavedPlaces,
@@ -140,8 +139,10 @@ export function SeniorNerAccessibilityView({
   const [isSearchingLocations, setIsSearchingLocations] = useState(false);
   const [locationSearchError, setLocationSearchError] = useState<string | null>(null);
   const [locationSearchStatus, setLocationSearchStatus] = useState<"idle" | "ok" | "empty" | "error">("idle");
+  const [locationSearchSource, setLocationSearchSource] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSearchedQueryRef = useRef("");
 
   // Voice Search states (Requirement 10 & 11)
   const [isListening, setIsListening] = useState(false);
@@ -359,28 +360,35 @@ export function SeniorNerAccessibilityView({
     [currentLanguage, announceToUser]
   );
 
-  // Shared live geocoding runner with loading, error, empty, and race-condition guard
+  // Shared worldwide live geocoding runner with loading, error, empty, bias & race-condition guard
   const executeLocationSearch = useCallback(
-    async (rawQuery: string, autoSelectOnEnter = false) => {
+    async (rawQuery: string, autoSelectSingle = false) => {
       const q = rawQuery.trim();
       if (q.length < 2) {
         setLocationSuggestions([]);
         setIsSearchingLocations(false);
         setLocationSearchError(null);
         setLocationSearchStatus("idle");
+        setLocationSearchSource(null);
         return;
       }
 
       const seq = ++searchSeqRef.current;
+      lastSearchedQueryRef.current = q.toLowerCase();
       setIsSearchingLocations(true);
       setLocationSearchError(null);
       setLocationSearchStatus("idle");
 
-      const res = await searchLocationsWithStatus(q);
+      const bias = locationState.coords || {
+        lat: selectedSearchLocation.latitude,
+        lng: selectedSearchLocation.longitude,
+      };
+      const res = await searchLocationsWithStatus(q, bias);
       if (seq !== searchSeqRef.current) return;
 
       setIsSearchingLocations(false);
       setLocationSearchStatus(res.status);
+      setLocationSearchSource(res.source);
       setLocationSuggestions(res.results);
 
       if (res.status === "error") {
@@ -396,17 +404,23 @@ export function SeniorNerAccessibilityView({
       if (res.status === "empty") {
         setLocationSearchError(
           currentLanguage === "hi"
-            ? `"${q}" के लिए कोई परिणाम नहीं मिला। सही शहर का नाम लिखें या नीचे दिए गए विकल्प चुनें।`
-            : `No matching location found for "${q}". Try another city name or pick a reference city below.`
+            ? `"${q}" के लिए कोई परिणाम नहीं मिला। स्पेलिंग जाँचें, शहर का नाम साथ जोड़ें, या Google Maps में खोलें।`
+            : `No matching place found for "${q}". Check spelling, add the town/city name, or open it directly in Google Maps.`
         );
         return;
       }
 
-      if (autoSelectOnEnter && res.results.length > 0) {
+      if (autoSelectSingle && res.results.length === 1) {
         handleSelectSearchLocation(res.results[0]!);
       }
     },
-    [currentLanguage, handleSelectSearchLocation]
+    [
+      currentLanguage,
+      handleSelectSearchLocation,
+      locationState.coords,
+      selectedSearchLocation.latitude,
+      selectedSearchLocation.longitude,
+    ]
   );
 
   // Handle manual typing in location search bar (Requirement 9)
@@ -422,18 +436,20 @@ export function SeniorNerAccessibilityView({
 
     if (!val.trim() || val.trim().length < 2) {
       searchSeqRef.current++;
+      lastSearchedQueryRef.current = "";
       setLocationSuggestions([]);
       setIsSearchingLocations(false);
       setLocationSearchStatus("idle");
+      setLocationSearchSource(null);
       return;
     }
 
     searchTimeoutRef.current = setTimeout(() => {
       void executeLocationSearch(val, false);
-    }, 300);
+    }, 320);
   };
 
-  // Explicit keyboard Enter or Search button submit
+  // Explicit keyboard Enter or Search button submit — never silently ignored!
   const handleLocationSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchTimeoutRef.current) {
@@ -443,13 +459,19 @@ export function SeniorNerAccessibilityView({
     if (q.length < 2) {
       setLocationSearchError(
         currentLanguage === "hi"
-          ? "कृपया कम से कम 2 अक्षर लिखें (जैसे Ahmedabad)।"
-          : "Please type at least 2 letters (for example: Ahmedabad)."
+          ? "कृपया कम से कम 2 अक्षर लिखें (गाँव, शहर, अस्पताल, दुकान या जगह)।"
+          : "Please type at least 2 letters (village, city, hospital, store, or any place)."
       );
       setLocationSearchStatus("empty");
       return;
     }
-    if (locationSuggestions.length > 0 && locationSearchStatus === "ok") {
+    // If exact single result is already loaded for this query, pick it immediately.
+    // Otherwise always run fresh search or keep multiple results visible so the user chooses accurately!
+    if (
+      lastSearchedQueryRef.current === q.toLowerCase() &&
+      locationSearchStatus === "ok" &&
+      locationSuggestions.length === 1
+    ) {
       handleSelectSearchLocation(locationSuggestions[0]!);
       return;
     }
@@ -721,29 +743,27 @@ export function SeniorNerAccessibilityView({
     setSearchHasSearched(true);
     setOperationLoadingText(
       currentLanguage === "hi"
-        ? "भारत में स्थान खोजा जा रहा है…"
+        ? "दुनिया भर में स्थान खोजा जा रहा है…"
         : currentLanguage === "gu"
-        ? "ભારતમાં સ્થળ શોધાઈ રહ્યું છે…"
-        : "Searching places in India…"
+        ? "વિશ્વભરમાં સ્થળ શોધાઈ રહ્યું છે…"
+        : "Searching worldwide locations…"
     );
 
-    const centerLat = locationState.coords?.lat ?? DEFAULT_INDIA_CENTER.lat;
-    const centerLng = locationState.coords?.lng ?? DEFAULT_INDIA_CENTER.lng;
+    const centerLat = locationState.coords?.lat ?? selectedSearchLocation.latitude;
+    const centerLng = locationState.coords?.lng ?? selectedSearchLocation.longitude;
 
     const results = await searchPlacesNominatim(cleanQ, centerLat, centerLng);
-    // Explicitly enforce India-only boundary (Requirement 1)
-    const indiaOnlyResults = results.filter((p) => isInsideIndia(p.lat, p.lng));
-    setSearchResults(indiaOnlyResults);
+    setSearchResults(results);
     setIsSearching(false);
     setOperationLoadingText(null);
 
-    if (indiaOnlyResults.length === 0) {
+    if (results.length === 0) {
       announceToUser(
         currentLanguage === "hi"
-          ? "भारत में कोई स्थान नहीं मिला। कृपया दूसरा नाम खोजें।"
+          ? "कोई स्थान नहीं मिला। कृपया दूसरा नाम या शहर साथ लिखकर खोजें।"
           : currentLanguage === "gu"
-          ? "ભારતમાં કોઈ સ્થળ મળ્યું નથી. કૃપા કરીને બીજું નામ શોધો."
-          : "No place found within India. Please try another search."
+          ? "કોઈ સ્થળ મળ્યું નથી. કૃપા કરીને બીજું નામ શોધો."
+          : "No matching place found. Try a different spelling or include the city name."
       );
     }
   };
@@ -1366,10 +1386,21 @@ export function SeniorNerAccessibilityView({
             </div>
             <div className="text-xl sm:text-2xl font-black text-foreground mt-1 flex flex-wrap items-baseline gap-2">
               <span>
-                {selectedSearchLocation.city || selectedSearchLocation.name}
+                {selectedSearchLocation.name}
+                {selectedSearchLocation.city &&
+                selectedSearchLocation.city.toLowerCase() !== selectedSearchLocation.name.toLowerCase()
+                  ? `, ${selectedSearchLocation.city}`
+                  : ""}
                 {selectedSearchLocation.state ? `, ${selectedSearchLocation.state}` : ""}
               </span>
-              <span className="text-xs font-bold text-muted-foreground">({selectedSearchLocation.country})</span>
+              {selectedSearchLocation.country && (
+                <span className="text-xs font-bold text-muted-foreground">({selectedSearchLocation.country})</span>
+              )}
+              {selectedSearchLocation.categoryLabel && selectedSearchLocation.source !== "fallback" && (
+                <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  {selectedSearchLocation.categoryLabel}
+                </span>
+              )}
               {selectedSearchLocation.source === "fallback" ? (
                 <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-400">
                   {currentLanguage === "hi" ? "डिफ़ॉल्ट फ़ॉलबैक (आपका लाइव स्थान नहीं)" : "Default Fallback (Not Your Live GPS)"}
@@ -1436,13 +1467,17 @@ export function SeniorNerAccessibilityView({
                   setLocationSearchError(null);
                 }
               }}
-              aria-label={currentLanguage === "hi" ? "शहर, क्षेत्र या स्थान खोजें" : "Search city, area or location"}
+              aria-label={
+                currentLanguage === "hi"
+                  ? "कोई भी गाँव, शहर, अस्पताल, दुकान या जगह खोजें"
+                  : "Search any village, city, hospital, store, or place worldwide"
+              }
               placeholder={
                 currentLanguage === "hi"
-                  ? "शहर, क्षेत्र या स्थान खोजें (उदा: Ahmedabad, Mahesana, Vadodara)..."
+                  ? "कोई भी गाँव, शहर, अस्पताल, दुकान या जगह खोजें..."
                   : currentLanguage === "gu"
-                  ? "શહેર અથવા સ્થળ શોધો (દા.ત: Ahmedabad, Mahesana, Vadodara)..."
-                  : "Search city, area or location (e.g. Ahmedabad, Mahesana, Vadodara)..."
+                  ? "કોઈપણ ગામ, શહેર, હોસ્પિટલ, દુકાન કે સ્થળ શોધો..."
+                  : "Search any village, city, hospital, store, or place worldwide..."
               }
               className="border-0 shadow-none focus-visible:ring-0 text-base sm:text-lg font-bold h-12 p-0 bg-transparent text-foreground placeholder:text-muted-foreground min-w-[160px] flex-1"
             />
@@ -1466,10 +1501,9 @@ export function SeniorNerAccessibilityView({
               </button>
             )}
 
-            {/* Explicit Search Submit Button */}
+            {/* Explicit Search Submit Button — always clickable so user never feels stuck */}
             <Button
               type="submit"
-              disabled={isSearchingLocations}
               className="h-12 px-4 sm:px-5 rounded-xl sm:rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer shrink-0 shadow-md"
             >
               {isSearchingLocations ? (
@@ -1477,7 +1511,11 @@ export function SeniorNerAccessibilityView({
               ) : (
                 <Search className="h-4 w-4" aria-hidden="true" />
               )}
-              <span>{currentLanguage === "hi" ? "खोजें" : "Search"}</span>
+              <span>
+                {isSearchingLocations
+                  ? currentLanguage === "hi" ? "खोज रहे…" : "Searching…"
+                  : currentLanguage === "hi" ? "खोजें" : "Search"}
+              </span>
             </Button>
 
             {/* Senior-Friendly Microphone Button */}
@@ -1527,15 +1565,30 @@ export function SeniorNerAccessibilityView({
                   <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{locationSearchError}</span>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void executeLocationSearch(searchLocationQuery, false)}
-                  className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {currentLanguage === "hi" ? "पुनः प्रयास करें" : "Retry"}
-                </Button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void executeLocationSearch(searchLocationQuery, false)}
+                    className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {currentLanguage === "hi" ? "पुनः प्रयास करें" : "Retry"}
+                  </Button>
+                  {searchLocationQuery.trim().length >= 2 && (
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                        searchLocationQuery.trim()
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-9 px-3 rounded-xl bg-white border border-rose-300 text-slate-900 font-bold text-xs inline-flex items-center gap-1 hover:bg-sky-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      Google Maps
+                    </a>
+                  )}
+                </div>
               </div>
               <div className="pt-1 border-t border-rose-200 space-y-1.5">
                 <p className="text-[11px] font-bold text-rose-900">
@@ -1667,28 +1720,57 @@ export function SeniorNerAccessibilityView({
             </div>
           )}
 
-          {/* Autocomplete Suggestions Dropdown (Requirements 9 & 17 Case B) */}
+          {/* In-Flow Worldwide Search Results Panel (never clipped behind map tiles!) */}
           {locationSuggestions.length > 0 && (
-            <div className="absolute top-full mt-2 left-0 right-0 rounded-3xl bg-white dark:bg-slate-900 border-2 border-sky-300 shadow-2xl p-2.5 max-h-72 overflow-y-auto space-y-1 z-50 animate-in fade-in slide-in-from-top-2">
-              <div className="px-3 py-1 text-[11px] font-black uppercase text-muted-foreground tracking-wider">
-                Select Location ({locationSuggestions.length} suggestions)
+            <div
+              role="region"
+              aria-label={currentLanguage === "hi" ? "स्थान खोज परिणाम" : "Location search results"}
+              className="mt-3 rounded-3xl bg-white dark:bg-slate-900 border-2 border-emerald-400 shadow-xl p-3 max-h-96 overflow-y-auto space-y-1.5"
+            >
+              <div className="px-3 py-1 flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-2">
+                <span className="text-[11px] font-black uppercase text-emerald-800 dark:text-emerald-300 tracking-wider">
+                  {currentLanguage === "hi"
+                    ? `${locationSuggestions.length} स्थान मिले — सही जगह चुनें`
+                    : `Found ${locationSuggestions.length} worldwide matches — tap to select`}
+                </span>
+                <span className="text-[10px] font-bold text-muted-foreground">
+                  {locationSearchSource === "live_photon"
+                    ? "Photon • OpenStreetMap"
+                    : locationSearchSource === "live_merged"
+                      ? "Photon + OpenStreetMap"
+                      : locationSearchSource === "live_openmeteo"
+                        ? "Open-Meteo Global"
+                        : "OpenStreetMap Nominatim"}
+                </span>
               </div>
               {locationSuggestions.map((loc, idx) => (
                 <button
-                  key={`${loc.name}-${idx}`}
+                  key={`${loc.placeId || loc.name}-${idx}`}
                   type="button"
                   onClick={() => handleSelectSearchLocation(loc)}
-                  className="w-full p-3 rounded-2xl hover:bg-sky-50 dark:hover:bg-slate-800 text-left transition-colors cursor-pointer flex items-start gap-3 border border-transparent hover:border-sky-200"
+                  className="w-full min-h-14 p-3 rounded-2xl hover:bg-emerald-50 dark:hover:bg-slate-800 text-left transition-colors cursor-pointer flex items-center justify-between gap-3 border border-transparent hover:border-emerald-300"
                 >
-                  <MapPin className="h-5 w-5 text-sky-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-black text-foreground truncate">
-                      {loc.name}, {loc.state}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {loc.displayName}
+                  <div className="flex items-start gap-3 min-w-0">
+                    <MapPin className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm sm:text-base font-black text-foreground">
+                          {loc.name}
+                        </span>
+                        {loc.categoryLabel && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
+                            {loc.categoryLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground line-clamp-2">
+                        {loc.displayName}
+                      </div>
                     </div>
                   </div>
+                  <span className="shrink-0 text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                    {currentLanguage === "hi" ? "चुनें" : "Select"}
+                  </span>
                 </button>
               ))}
             </div>
