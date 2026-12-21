@@ -1185,17 +1185,51 @@ export class ConversationalAIEngine {
         t.includes("clinic") ||
         t.includes("હૉસ્પિટલ");
 
-      const isWater = t.includes("water") || t.includes("पानी") || t.includes("પાણી") || t.includes("জল") || t.includes("hydration");
+      const isPlants =
+        t.includes("plant") ||
+        t.includes("paudh") ||
+        t.includes("पौध") ||
+        t.includes("છોડ") ||
+        t.includes("garden") ||
+        t.includes("बगीचे");
+
+      const isCallFamily =
+        t.includes("call ") ||
+        t.includes("phone") ||
+        t.includes("फोन") ||
+        t.includes("ફોન");
+
+      const isWater =
+        !isPlants &&
+        (t.includes("water") ||
+          t.includes("पानी") ||
+          t.includes("પાણી") ||
+          t.includes("জল") ||
+          t.includes("hydration"));
 
       const remTitle = isDoctorAppt
         ? "Doctor Appointment"
-        : isWater
-        ? "Drink Warm Water"
-        : t.includes("walk") || t.includes("टहलना")
-        ? "Evening Walk"
-        : "Medicine";
+        : isPlants
+          ? "Water the plants"
+          : isWater
+            ? "Drink Warm Water"
+            : t.includes("walk") || t.includes("टहलना")
+              ? "Evening Walk"
+              : isCallFamily
+                ? "Family Call"
+                : "Medicine";
 
-      const remType = isDoctorAppt ? "appointment" : isWater ? "hydration" : "medicine";
+      const remType = isDoctorAppt
+        ? "appointment"
+        : isPlants
+          ? "routine"
+          : isWater
+            ? "hydration"
+            : isCallFamily
+              ? "family_call"
+              : t.includes("walk") || t.includes("टहलना")
+                ? "routine"
+                : "medicine";
 
       if (explicitTime) {
         store.addReminder({

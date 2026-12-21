@@ -24,11 +24,21 @@ import {
   Heart,
   ShieldCheck,
   BookOpen,
+  Camera,
+  Home,
+  Wind,
+  Play,
+  Bell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { MemoryBondStore } from "@/lib/memoryBondStore";
+import type { MemoryBondStore, Medicine } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
+import { MedicinePhotoFlowModal, PillVisualBadge } from "./MedicinePhotoFlowModal";
+import { YaadeinSlideshowModal } from "./YaadeinSlideshowModal";
+import { PersonRecognitionModal } from "./PersonRecognitionModal";
+import { OrientationCardModal } from "./OrientationCardModal";
+import { AmbientCalmModal } from "./AmbientCalmModal";
 
 const MOOD_OPTIONS = [
   { id: "happy", emoji: "😊", label: "Happy" },
@@ -53,6 +63,13 @@ export function SeniorHome({
   const [hour, setHour] = useState<number>(9);
   const [justDrankWater, setJustDrankWater] = useState<boolean>(false);
   const [moodSavedToast, setMoodSavedToast] = useState<string | null>(null);
+  const [activePhotoMed, setActivePhotoMed] = useState<Medicine | null>(null);
+  const [isYaadeinOpen, setIsYaadeinOpen] = useState(false);
+  const [isWhoIsThisOpen, setIsWhoIsThisOpen] = useState(false);
+  const [isOrientationOpen, setIsOrientationOpen] = useState(false);
+  const [isCalmOpen, setIsCalmOpen] = useState(false);
+  const [checkInDone, setCheckInDone] = useState(false);
+  const [refillRequested, setRefillRequested] = useState(false);
 
   useEffect(() => {
     const updateTime = () => {
@@ -70,24 +87,31 @@ export function SeniorHome({
     return t("goodEvening") || "Good Evening";
   })();
 
-  const rawName = store.profile.full_name?.trim() || "Meena";
-  const displayName = rawName.split(" ")[0] || "Meena";
+  const rawName = store.profile.full_name?.trim() || "";
+  const displayName = rawName.split(" ")[0] || t("friend") || "Friend";
 
-  // Calculate routine completion
+  // Calculate routine completion safely without division by zero
   const todayStr = new Date().toISOString().split("T")[0];
   const routinesDone = store.routines.filter((r) => r.done_date === todayStr).length;
-  const totalRoutines = store.routines.length || 5;
+  const totalRoutines = Math.max(1, store.routines.length);
+  const routinePercent = Math.min(100, Math.round((routinesDone / totalRoutines) * 100));
 
-  // Use Amlodipine 5mg as primary medication if store empty or first
-  const nextMedicine = store.medicines[0] || {
-    id: "med-1",
-    name: "Amlodipine 5mg",
-    times: ["10:00 AM"],
-    dosage: "5 mg (1 Tablet)",
-  };
-  const isMedTakenToday = store.medicineLogs.some(
-    (l) => l.medicine_id === nextMedicine.id && l.status === "taken" && l.taken_at.startsWith(todayStr)
+  // Pick the first medicine not yet taken today (fall back to first scheduled medicine if all taken)
+  const pendingMedicine = store.medicines.find(
+    (med) =>
+      !store.medicineLogs.some(
+        (l) => l.medicine_id === med.id && l.status === "taken" && l.taken_at.startsWith(todayStr),
+      ),
   );
+  const nextMedicine = pendingMedicine || store.medicines[0] || null;
+  const isMedTakenToday = nextMedicine
+    ? store.medicineLogs.some(
+        (l) =>
+          l.medicine_id === nextMedicine.id &&
+          l.status === "taken" &&
+          l.taken_at.startsWith(todayStr),
+      )
+    : false;
 
   const speakWelcome = () => {
     stopSpeaking();
@@ -112,7 +136,9 @@ export function SeniorHome({
 
   const handleTakeNextMedicine = (e: React.MouseEvent) => {
     e.stopPropagation();
-    store.takeMedicine(nextMedicine.id);
+    if (!nextMedicine || isMedTakenToday) return;
+    // Mandatory photo verification flow before ticking Taken!
+    setActivePhotoMed(nextMedicine);
   };
 
   return (
@@ -240,43 +266,103 @@ export function SeniorHome({
           )}
         </div>
 
-        {/* Medicine Details row */}
-        <div className="p-3 rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="font-black text-base text-[#0F243E] truncate">{nextMedicine.name}</div>
-            <div className="text-xs font-semibold text-[#5B728D] truncate">
-              {nextMedicine.dosage || "5 mg (1 Tablet)"}
+        {/* Medicine Photo ABOVE Name + Pill Visual Cue + Listen */}
+        {nextMedicine ? (
+          <div className="rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] p-3.5 space-y-3">
+            {nextMedicine.photo_url ? (
+              <div className="w-full h-40 rounded-xl overflow-hidden border border-white bg-white shadow-xs">
+                <img
+                  src={nextMedicine.photo_url}
+                  alt={`Reference photo of ${nextMedicine.name}`}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 bg-white rounded-xl border border-[#E2EAF5] p-3">
+                <PillVisualBadge color={nextMedicine.pill_color} shape={nextMedicine.pill_shape} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-black text-[#0369A1]">
+                    {(nextMedicine.pill_color || "Standard")} {nextMedicine.pill_shape || nextMedicine.unit}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#5B728D]">
+                    {nextMedicine.visual_cue || "Tap Take Medicine to send wrapper photo"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakText(
+                      `${nextMedicine.name}. ${nextMedicine.pill_color || ""} ${nextMedicine.pill_shape || nextMedicine.unit}. ${nextMedicine.quantity_label || nextMedicine.dosage}. Time ${nextMedicine.times?.[0] || ""}.`,
+                      speechLocale || "en-IN",
+                    )
+                  }
+                  aria-label="Listen to medicine details"
+                  className="h-10 px-3 rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Volume2 className="h-4 w-4" /> Listen
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="font-black text-base text-[#0F243E] truncate">{nextMedicine.name}</div>
+                <div className="text-xs font-bold text-[#0F766E] truncate">
+                  {nextMedicine.quantity_label || nextMedicine.dosage}
+                </div>
+              </div>
+              <div className="text-xs font-extrabold text-teal-800 bg-white px-3 py-1.5 rounded-xl border border-teal-200 shadow-2xs shrink-0">
+                {nextMedicine.times?.[0] || "Scheduled"}
+              </div>
             </div>
           </div>
-          <div className="text-xs font-extrabold text-teal-800 bg-white px-3 py-1.5 rounded-xl border border-teal-200 shadow-2xs shrink-0">
-            {nextMedicine.times?.[0] || "10:00 AM"}
+        ) : (
+          <div className="p-3 rounded-2xl bg-[#F4F8FD] border border-[#E2EAF5] text-sm font-semibold text-[#5B728D]">
+            No medicines scheduled yet. Add them in Medicines.
           </div>
-        </div>
+        )}
 
         {/* Action Buttons: strictly stacked vertically on narrow screens, zero overflow */}
         <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
-          <Button
-            size="lg"
-            onClick={handleTakeNextMedicine}
-            disabled={isMedTakenToday}
-            className={`w-full sm:flex-1 h-12 rounded-2xl font-black text-sm sm:text-base gap-2 cursor-pointer transition-all shadow-xs ${
-              isMedTakenToday
-                ? "bg-emerald-600 text-white opacity-90 cursor-default"
-                : "bg-teal-600 hover:bg-teal-700 active:scale-98 text-white shadow-teal-600/20"
-            }`}
-          >
-            {isMedTakenToday ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                <span>✓ Taken Today</span>
-              </>
-            ) : (
-              <>
-                <Check className="h-4 w-4 stroke-[3]" />
-                <span>✓ Taken</span>
-              </>
-            )}
-          </Button>
+          {nextMedicine && (
+            <Button
+              size="lg"
+              onClick={handleTakeNextMedicine}
+              disabled={isMedTakenToday}
+              className={`w-full sm:flex-1 h-12 rounded-2xl font-black text-sm sm:text-base gap-2 cursor-pointer transition-all shadow-xs ${
+                isMedTakenToday
+                  ? "bg-emerald-600 text-white opacity-90 cursor-default"
+                  : "bg-teal-600 hover:bg-teal-700 active:scale-98 text-white shadow-teal-600/20"
+              }`}
+            >
+              {isMedTakenToday ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Taken Today</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="h-4 w-4" />
+                  <span>Take Medicine (Photo)</span>
+                </>
+              )}
+            </Button>
+          )}
+
+          {nextMedicine && nextMedicine.stock <= nextMedicine.refill_threshold && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                store.requestMedicineRefill(nextMedicine.id);
+                setRefillRequested(true);
+                setTimeout(() => setRefillRequested(false), 3000);
+              }}
+              className="w-full sm:w-auto h-12 px-4 rounded-2xl font-black text-xs border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 gap-1.5 cursor-pointer"
+            >
+              <Bell className="h-4 w-4" />
+              {refillRequested ? "Refill Sent!" : "Refill Bolo"}
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -350,12 +436,12 @@ export function SeniorHome({
             <div className="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden">
               <div
                 className="bg-amber-500 h-2.5 rounded-full transition-all duration-500"
-                style={{ width: `${Math.round((routinesDone / totalRoutines) * 100)}%` }}
+                style={{ width: `${routinePercent}%` }}
               />
             </div>
             <div className="text-[11px] font-semibold text-[#5B728D] flex justify-between">
               <span>Daily Routine</span>
-              <span>{Math.round((routinesDone / totalRoutines) * 100)}% Completed</span>
+              <span>{routinePercent}% Completed</span>
             </div>
           </div>
 
@@ -371,6 +457,122 @@ export function SeniorHome({
       </div>
 
       {/* ===================================================================== */}
+      {/* MEMORY & COMFORT HUB (Yaadein, Ye Kaun Hain?, Ghar Ka Rasta, Calm Breathing) */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base sm:text-lg font-black text-[#0F243E]">
+            Memory, Safety & Comfort
+          </h3>
+          <button
+            type="button"
+            onClick={() => {
+              store.recordCheckIn();
+              setCheckInDone(true);
+              setTimeout(() => setCheckInDone(false), 3000);
+            }}
+            className="h-10 px-4 rounded-full bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            {checkInDone ? "Checked In!" : "I Am Fine (Check-In)"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <button
+            type="button"
+            onClick={() => setIsYaadeinOpen(true)}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#F59E0B] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#92400E] flex items-center justify-center">
+              <Heart className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Yaadein Slideshow</div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">Photos & soft tone</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsWhoIsThisOpen(true)}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#1E6FD9] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#EBF3FC] text-[#1E6FD9] flex items-center justify-center">
+              <Users className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Ye Kaun Hain?</div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">Family photo helper</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsOrientationOpen(true)}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#16A34A] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
+              <Home className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Ghar Ka Rasta</div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">Date, address & call</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsCalmOpen(true)}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#0F766E] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center">
+              <Wind className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-[#0F243E]">Calm Breathing</div>
+              <div className="text-[11px] font-semibold text-[#5B728D]">Relax before sleep</div>
+            </div>
+          </button>
+        </div>
+
+        {/* Latest Family Voice Postcards */}
+        {(store.voicePostcards || []).length > 0 && (
+          <div className="rounded-3xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 sm:p-5 space-y-2.5">
+            <div className="text-xs font-black uppercase tracking-wider text-[#0369A1]">
+              Family Voice Postcards
+            </div>
+            {(store.voicePostcards || []).slice(0, 2).map((vp) => (
+              <div
+                key={vp.id}
+                className="rounded-2xl bg-white border border-[#E2EAF5] p-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-black text-[#0F243E]">
+                    {vp.from_name} <span className="text-xs font-semibold text-[#5B728D]">({vp.relationship})</span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#486581] mt-0.5">{vp.message_text}</p>
+                </div>
+                {vp.audio_data_url ? (
+                  <audio controls src={vp.audio_data_url} className="h-9 max-w-[190px]" />
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      store.markVoicePostcardListened(vp.id);
+                      speakText(`${vp.from_name} says: ${vp.message_text}`, speechLocale || "en-IN");
+                    }}
+                    className="h-11 px-4 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Play className="h-4 w-4" /> Play Wish
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* 5. MOOD CHECK-IN (Section 8: How are you feeling today? ❤️)           */}
       {/* ===================================================================== */}
       <div className="rounded-3xl bg-white border border-[#E2EAF5] p-4 sm:p-5 shadow-2xs space-y-2.5">
@@ -685,6 +887,34 @@ export function SeniorHome({
             </button>
           </div>
         </div>
+
+      {/* Companion Feature Modals */}
+      {activePhotoMed && (
+        <MedicinePhotoFlowModal
+          medicine={activePhotoMed}
+          store={store}
+          onClose={() => setActivePhotoMed(null)}
+        />
+      )}
+      <YaadeinSlideshowModal
+        isOpen={isYaadeinOpen}
+        onClose={() => setIsYaadeinOpen(false)}
+        store={store}
+      />
+      <PersonRecognitionModal
+        isOpen={isWhoIsThisOpen}
+        onClose={() => setIsWhoIsThisOpen(false)}
+        store={store}
+      />
+      <OrientationCardModal
+        isOpen={isOrientationOpen}
+        onClose={() => setIsOrientationOpen(false)}
+        store={store}
+      />
+      <AmbientCalmModal
+        isOpen={isCalmOpen}
+        onClose={() => setIsCalmOpen(false)}
+      />
     </div>
   );
 }

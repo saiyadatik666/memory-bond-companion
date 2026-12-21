@@ -134,9 +134,9 @@ export function checkRateLimit(
  * Standard preset limits for Memory Bond endpoints
  */
 export const RATE_LIMIT_PRESETS = {
-  // Voice Assistant: 15 calls per 60 seconds (prevents quota exhaustion)
+  // Voice Assistant: 60 calls per 60 seconds (smooth multi-turn demos while still preventing abuse)
   VOICE_ASSISTANT: {
-    maxRequests: Number(process.env["RATE_LIMIT_AI_PER_MINUTE"]) || 15,
+    maxRequests: Number(process.env["RATE_LIMIT_AI_PER_MINUTE"]) || 60,
     windowSeconds: 60,
     identifierName: "ai_voice_assistant",
   },

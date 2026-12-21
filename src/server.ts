@@ -44,6 +44,21 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+function isTrustedOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.hostname.endsWith(".lovable.app") ||
+      parsed.hostname === "lovable.app" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function applySecurityHeaders(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
 
@@ -77,7 +92,7 @@ function applySecurityHeaders(response: Response, request: Request): Response {
 
   // Safe CORS handling: allow origin for credentials when origin is trusted
   const origin = request.headers.get("origin");
-  if (origin && (origin.includes("lovable.app") || origin.includes("localhost") || origin.includes("127.0.0.1"))) {
+  if (isTrustedOrigin(origin) && origin) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Credentials", "true");
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE");
@@ -93,17 +108,21 @@ function applySecurityHeaders(response: Response, request: Request): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    // Handle CORS preflight options request
+    // Handle CORS preflight options request safely against trusted origins
     if (request.method === "OPTIONS") {
-      const origin = request.headers.get("origin") || "*";
+      const origin = request.headers.get("origin");
+      const preflightHeaders = new Headers({
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS, PUT, DELETE",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, Lovable-API-Key",
+        "Access-Control-Max-Age": "86400",
+      });
+      if (isTrustedOrigin(origin) && origin) {
+        preflightHeaders.set("Access-Control-Allow-Origin", origin);
+        preflightHeaders.set("Access-Control-Allow-Credentials", "true");
+      }
       return new Response(null, {
         status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS, PUT, DELETE",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, Lovable-API-Key",
-          "Access-Control-Max-Age": "86400",
-        },
+        headers: preflightHeaders,
       });
     }
 

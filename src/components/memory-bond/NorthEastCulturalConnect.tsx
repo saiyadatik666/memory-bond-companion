@@ -28,6 +28,7 @@ import { useI18n } from "@/lib/i18n";
 import { speakText } from "@/lib/voiceParser";
 import { motion, AnimatePresence } from "motion/react";
 import { useAppReducedMotion } from "@/lib/motionTokens";
+import { CulturalExtrasSection } from "./CulturalExtras";
 import {
   PAN_INDIA_CULTURAL_CATALOG,
   INDIAN_STATES,
@@ -388,6 +389,9 @@ export function NorthEastCulturalConnect({ store }: { store: MemoryBondStore }) 
           </Button>
         </div>
       </div>
+
+      {/* Offline Readiness, Festival Countdown Memory Prompt & Apna Gaon Personal Pack */}
+      <CulturalExtrasSection store={store} />
 
       {/* ========================================================================= */}
       {/* 2. Featured Cultural Experience Hero Card (Section 5)                     */}

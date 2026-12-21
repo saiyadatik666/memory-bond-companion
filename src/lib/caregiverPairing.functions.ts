@@ -18,21 +18,33 @@ import { z } from "zod";
 import { checkRateLimit, extractClientIdentifier, RATE_LIMIT_PRESETS, RateLimitExceededError } from "./serverRateLimiter";
 import { sanitizeText } from "./sanitizer";
 
-// Internal server-side signing secret (never exposed to client bundle)
-const SERVER_SIGNING_SALT = process.env["PAIRING_SIGNING_SECRET"] || "MB_SECURE_QR_PAIR_TOKEN_SIG_2026";
+// Ephemeral runtime secret fallback for dev only; set PAIRING_SIGNING_SECRET in production secrets
+const EPHEMERAL_DEV_SECRET =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}_${Math.random()}`;
+const SERVER_SIGNING_SALT = process.env["PAIRING_SIGNING_SECRET"] || EPHEMERAL_DEV_SECRET;
 
-// In-memory set of used nonces to guarantee single-use replay protection
+// In-memory set of used nonces to guarantee single-use replay protection within worker lifetime
 const usedNonces = new Set<string>();
 
-// Simple fast HMAC-like digest function without heavy external crypto deps
-function computeTokenSignature(payload: string): string {
-  let hash = 0x811c9dc5;
-  const combined = `${payload}:${SERVER_SIGNING_SALT}`;
-  for (let i = 0; i < combined.length; i++) {
-    hash ^= combined.charCodeAt(i);
-    hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+// Real cryptographic HMAC-SHA256 signature via Web Crypto API (Cloudflare Workers + Node 20+ native)
+async function computeTokenSignature(payload: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(SERVER_SIGNING_SALT),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
+  const bytes = new Uint8Array(sigBuf);
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i]!.toString(16).padStart(2, "0");
   }
-  return `mb_sig_${(hash >>> 0).toString(16)}`;
+  return `mb_hmac_${hex}`;
 }
 
 // ----------------------------------------------------------------------------
@@ -74,7 +86,7 @@ export const generateSecurePairingToken = createServerFn({ method: "POST" })
     const sanitizedRel = sanitizeText(data.relationship, 60);
 
     const payloadRaw = `${data.caregiverId}|${sanitizedName}|${expiresAt}|${nonce}`;
-    const sig = computeTokenSignature(payloadRaw);
+    const sig = await computeTokenSignature(payloadRaw);
 
     const tokenObject = {
       cid: data.caregiverId,
@@ -227,9 +239,9 @@ export const confirmSecurePairing = createServerFn({ method: "POST" })
         };
       }
 
-      // Verify Cryptographic Signature
+      // Verify Cryptographic HMAC-SHA256 Signature
       const expectedRaw = `${payload.cid}|${payload.name}|${payload.exp}|${payload.non}`;
-      const expectedSig = computeTokenSignature(expectedRaw);
+      const expectedSig = await computeTokenSignature(expectedRaw);
 
       if (payload.sig !== expectedSig) {
         console.warn(`[Security] Pairing token signature mismatch for caregiver ${payload.cid}`);

@@ -45,7 +45,7 @@ import { requestNotificationPermission } from "@/lib/notificationService";
 import type { MemoryBondStore, Reminder } from "@/lib/memoryBondStore";
 import { useI18n, LANGUAGES } from "@/lib/i18n";
 import { languageEngine, SUPPORTED_LANGUAGES } from "@/lib/languageEngine";
-import { processVoiceQuery, type ConversationTurn } from "@/lib/voiceIntelligence";
+import { processVoiceQuery, resetAIGatewayCooldown, type ConversationTurn } from "@/lib/voiceIntelligence";
 import { MemoryBondLogo } from "./MemoryBondLogo";
 import { motion, AnimatePresence } from "motion/react";
 import { useAppReducedMotion } from "@/lib/motionTokens";
@@ -80,6 +80,9 @@ export function VoiceAssistantModal({
   const [inputDraft, setInputDraft] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastResponseText, setLastResponseText] = useState<string>("");
+  const [aiStatusNote, setAiStatusNote] = useState<string | null>(null);
+  const [aiMode, setAiMode] = useState<"ready" | "live" | "local">("ready");
+  const [chatHistory, setChatHistory] = useState<ConversationTurn[]>([]);
   const [lastCreatedReminder, setLastCreatedReminder] = useState<Reminder | null>(null);
 
   // Synchronous references across speech recognition & event loops
@@ -106,6 +109,7 @@ export function VoiceAssistantModal({
       setErrorMessage(null);
       setLastCreatedReminder(null);
       setLastResponseText("");
+      setAiStatusNote(null);
       lastActionCompletedRef.current = false;
       // Auto-start listening on open for seamless experience
       timer = setTimeout(() => {
@@ -428,9 +432,20 @@ export function VoiceAssistantModal({
     let finalResponseText = "";
     let isActionCompleted = false;
 
-    // STAGE 1: Check Multi-Turn Dialogue (e.g. user answering "8 AM" to previous "What time?")
+    // STAGE 1: Check Multi-Turn Dialogue (escape cleanly if user asks a brand-new command/question!)
     const currentDialogue = conversationalAI.getDialogueState();
-    if (currentDialogue.stage !== "idle") {
+    const isFreshCommand =
+      /\b(what|when|who|where|how|remind|next task|agla kaam|open |add water|took medicine|app mein|cancel|stop)\b/i.test(
+        text,
+      ) ||
+      text.includes("?") ||
+      text.includes("अगला") ||
+      text.includes("रिमाइंडर") ||
+      text.includes("क्या");
+
+    if (currentDialogue.stage !== "idle" && isFreshCommand) {
+      conversationalAI.resetDialogue();
+    } else if (currentDialogue.stage !== "idle") {
       try {
         const dialogueResult = conversationalAI.handleMultiTurnDialogue(
           text,
@@ -480,6 +495,16 @@ export function VoiceAssistantModal({
           } else if (intelResult.isActionCompleted) {
             isActionCompleted = true;
           }
+
+          if (intelResult.aiSource === "local_fallback" && intelResult.aiDiagnostic) {
+            setAiStatusNote(intelResult.aiDiagnostic);
+            setAiMode("local");
+          } else if (intelResult.aiSource === "ai_live") {
+            setAiStatusNote(null);
+            setAiMode("live");
+          } else {
+            setAiMode("ready");
+          }
         }
       } catch (err) {
         console.error("[VoiceAssistantModal] Voice intelligence engine error:", err);
@@ -497,12 +522,13 @@ export function VoiceAssistantModal({
       }
     }
 
-    // Keep conversational history for multi-turn pronoun & topic retention
+    // Keep conversational history for multi-turn pronoun & topic retention (up to 24 turns / 12 pairs)
     conversationHistoryRef.current.push({ role: "user", content: text });
     conversationHistoryRef.current.push({ role: "assistant", content: finalResponseText });
-    if (conversationHistoryRef.current.length > 16) {
-      conversationHistoryRef.current = conversationHistoryRef.current.slice(-16);
+    if (conversationHistoryRef.current.length > 24) {
+      conversationHistoryRef.current = conversationHistoryRef.current.slice(-24);
     }
+    setChatHistory([...conversationHistoryRef.current.slice(-6)]);
 
     setLastResponseText(finalResponseText);
 
@@ -581,8 +607,25 @@ export function VoiceAssistantModal({
               <h3 className="font-extrabold text-base sm:text-lg text-foreground">
                 Memory Bond Voice AI
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Reliable Voice Assistant • {detectedLangName}
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                <span>{detectedLangName}</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                  {aiMode === "live" ? "Live AI" : "App Agent • Instant"}
+                </span>
+                {aiMode === "local" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetAIGatewayCooldown();
+                      setAiStatusNote(null);
+                      setAiMode("ready");
+                    }}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                    title="Retry connecting to Live AI"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Retry AI
+                  </button>
+                )}
               </p>
             </div>
           </div>
@@ -700,6 +743,32 @@ export function VoiceAssistantModal({
             </p>
           )}
 
+          {/* Calm conversation thread showing recent turns cleanly for live demos */}
+          {chatHistory.length > 2 && voiceState !== "listening" && (
+            <div className="w-full max-w-md max-h-28 overflow-y-auto rounded-2xl border border-border/60 bg-secondary/20 p-2.5 space-y-1.5 text-left">
+              {chatHistory.slice(0, -2).map((turn, idx) => (
+                <div
+                  key={idx}
+                  className={`text-[11px] leading-snug rounded-xl px-2.5 py-1.5 ${
+                    turn.role === "user"
+                      ? "bg-primary/10 text-foreground font-semibold"
+                      : "bg-card text-muted-foreground border border-border/40"
+                  }`}
+                >
+                  <span className="font-black mr-1">{turn.role === "user" ? "You:" : "AI:"}</span>
+                  {turn.content}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Subtle offline / AI config notice (collapsed, non-alarming for presentations) */}
+          {aiStatusNote && voiceState !== "listening" && (
+            <p className="w-full max-w-md text-[10px] font-medium text-muted-foreground text-center leading-tight">
+              Instant built-in App Agent active (no API delay).
+            </p>
+          )}
+
           {/* VERIFIED CREATED REMINDER CARD (Requirement 14 & 30) */}
           {lastCreatedReminder && (
             <div className="w-full rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/10 p-4 text-left space-y-2.5 animate-in fade-in">
@@ -762,16 +831,16 @@ export function VoiceAssistantModal({
           )}
         </div>
 
-        {/* Quick Suggestion Chips (Covering Core Test Cases) */}
+        {/* Quick Suggestion Chips (Demo-Ready App Knowledge & Multi-Turn Cases) */}
         {voiceState === "idle" && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
             {[
-              "Kal 8 baje mujhe paudhon ko pani dene ka reminder laga do.",
-              "Tomorrow at 8 AM remind me to water the plants.",
-              "Every day at 9 AM remind me to drink water.",
-              "Remind me to take my medicine tomorrow at 8 PM.",
-              "What reminders do I have today?",
-              "What's my next reminder?",
+              "Agla kaam kya hai?",
+              "Is app mein kya kya hai?",
+              "Today's reminders",
+              "Kal 8 baje paudhon ko pani dene ka reminder",
+              "Add 1 glass water",
+              "My next medicine?",
             ].map((prompt, i) => (
               <button
                 key={i}
@@ -779,7 +848,7 @@ export function VoiceAssistantModal({
                 onClick={() => processQuery(prompt)}
                 className="px-2.5 py-1 rounded-full bg-secondary hover:bg-secondary/80 text-foreground font-semibold transition-all border border-border/60 text-[11px] cursor-pointer"
               >
-                "{prompt}"
+                {prompt}
               </button>
             ))}
           </div>

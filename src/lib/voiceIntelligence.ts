@@ -7,6 +7,12 @@
 import type { MemoryBondStore } from "./memoryBondStore";
 import {
   createVerifiedReminder,
+  getTodayReminders,
+  getNextReminder,
+  getUpcomingReminders,
+  formatRemindersForSpeech,
+  formatNextReminderForSpeech,
+  formatTime12h,
   getLocalTodayDateString,
   getLocalTomorrowDateString,
 } from "./reminderService";
@@ -53,6 +59,10 @@ export interface ProcessedVoiceOutput {
   targetView?: string;
   actionData?: any;
   isActionCompleted?: boolean;
+  aiSource?: "ai_live" | "local_fallback";
+  aiProvider?: string;
+  aiError?: string;
+  aiDiagnostic?: string;
 }
 
 export interface ConversationTurn {
@@ -84,6 +94,30 @@ export function updateVoiceContext(update: Partial<ContextState>) {
 
 export function resetVoiceContext() {
   activeContext = {};
+}
+
+// Circuit breaker prevents hanging on Turn 2..N if server AI key is missing/invalid/exhausted
+let aiGatewayCooldownUntil = 0;
+let lastGatewayError: string | null = null;
+let lastGatewayDiagnostic: string | null = null;
+
+export function getAIGatewayStatus(): {
+  inCooldown: boolean;
+  error: string | null;
+  diagnostic: string | null;
+} {
+  const inCooldown = Date.now() < aiGatewayCooldownUntil;
+  return {
+    inCooldown,
+    error: inCooldown ? lastGatewayError : null,
+    diagnostic: inCooldown ? lastGatewayDiagnostic : null,
+  };
+}
+
+export function resetAIGatewayCooldown() {
+  aiGatewayCooldownUntil = 0;
+  lastGatewayError = null;
+  lastGatewayDiagnostic = null;
 }
 
 // ===========================================================================
@@ -421,6 +455,684 @@ export function evaluateAppKnowledgeQuery(rawText: string, lang = "hi"): string 
       return "The SOS feature provides instant emergency assistance. Holding the SOS button for 3 seconds immediately alerts your emergency family contacts and healthcare workers with your location.";
     }
     return "SOS बटन आपातकालीन सहायता के लिए है। इसे 3 सेकंड दबाकर रखने पर आपके परिवार और आपातकालीन संपर्कों को आपकी लोकेशन के साथ तुरंत मदद का संदेश चला जाता है।";
+  }
+
+  const isAppOverview =
+    t.includes("is app mein kya") ||
+    t.includes("app mein kya kya") ||
+    t.includes("app me kya") ||
+    t.includes("what is in this app") ||
+    t.includes("what can you do") ||
+    t.includes("tum kya kar sakte") ||
+    t.includes("aap kya kar sakte") ||
+    t.includes("tame su kari sako") ||
+    t.includes("તમે શું કરી શકો") ||
+    t.includes("तुम क्या कर सकते") ||
+    t.includes("आप क्या कर सकते") ||
+    t.includes("ऐप में क्या क्या") ||
+    t.includes("app lesson") ||
+    t.includes("app guide") ||
+    t.includes("features") ||
+    t.includes("all features") ||
+    t.includes("help me use") ||
+    t.includes("help");
+
+  if (isAppOverview && !t.includes("sos")) {
+    if (lang === "gu") {
+      return "મેમરી બોન્ડમાં હું તમારો સાથી છું! આ એપમાં: 1) રિમાઇન્ડર અને આગામી કામ, 2) દવાઓ અને રિફિલ ચેતવણી, 3) દિનચર્યા અને મેમરી ગાર્ડન, 4) 12 મેમરી ગેમ્સ, 5) ભારત અને પૂર્વોત્તર કલ્ચરલ હબ, 6) પરિવાર અને મેમરી જર્નલ, 7) ડૉક્ટર એપોઇન્ટમેન્ટ, 8) રોડ હેલ્પ, અને 9) 3-સેકન્ડ SOS છે. તમે મને બોલીને 'આગલું કામ શું છે?', '1 ગ્લાસ પાણી ઉમેરો', 'મારી દવા લીધી', કે 'ગેમ્સ ખોલો' કહી શકો છો.";
+    }
+    if (lang === "en") {
+      return "Inside Memory Bond, you have: Home, Reminders, Medicines & Refill alerts, Daily Routine & Memory Garden, Doctor Appointments, 12 Cognitive Memory Games, Cultural Hub (Pan-India & 8 North East states), Family Tree & Journal, NER Road Help, Settings, and 3-second Emergency SOS. You can ask me things like 'What is my next task?', 'Today's reminders', 'Add 1 glass water', 'I took my medicine', 'Open games', or 'Remind me tomorrow at 8 AM to water plants'.";
+    }
+    return "मेमोरी बॉन्ड में आपको मिलता है: 1) रिमाइंडर और अगला काम, 2) दवाइयाँ और रिफिल अलर्ट, 3) डेली रूटीन और मेमोरी गार्डन, 4) डॉक्टर अपॉइंटमेंट, 5) 12 मेमोरी गेम्स, 6) कल्चरल हब (पूरा भारत और पूर्वोत्तर के 8 राज्य), 7) फैमिली ट्री और मेमोरी जर्नल, 8) रोड हेल्प, 9) सेटिंग्स, और 10) 3-सेकंड SOS सुरक्षा। आप मुझे बोलकर काम करा सकते हैं — जैसे 'अगला काम क्या है?', '1 गिलास पानी जोड़ो', 'मैंने दवा ले ली', 'रिमाइंडर बनाओ', या 'गेम्स खोलो'।";
+  }
+
+  return null;
+}
+
+// ===========================================================================
+// 5B. FULL APP SNAPSHOT & NEXT-TASK BRIEFING ENGINE (REAL STORE DATA)
+// ===========================================================================
+function getTodayStr(): string {
+  return getLocalTodayDateString();
+}
+
+function getPendingMedsList(store: MemoryBondStore) {
+  const todayStr = getTodayStr();
+  return (store.medicines || []).filter(
+    (m) =>
+      !(store.medicineLogs || []).some(
+        (l) => l.medicine_id === m.id && l.status === "taken" && l.taken_at.startsWith(todayStr),
+      ),
+  );
+}
+
+function getPendingRoutinesList(store: MemoryBondStore) {
+  const todayStr = getTodayStr();
+  return (store.routines || []).filter((r) => r.done_date !== todayStr);
+}
+
+function getSortedAppointments(store: MemoryBondStore) {
+  return [...(store.appointments || [])].sort((a, b) =>
+    `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`),
+  );
+}
+
+function buildLiveAppContext(store: MemoryBondStore) {
+  const todayRems = getTodayReminders(store);
+  const nextRem = getNextReminder(store);
+  const pendingMeds = getPendingMedsList(store);
+  const pendingRoutines = getPendingRoutinesList(store);
+  const totalRoutines = (store.routines || []).length;
+  const doneRoutines = Math.max(0, totalRoutines - pendingRoutines.length);
+  const sortedAppts = getSortedAppointments(store);
+  const nextAppt = sortedAppts[0];
+  const contacts = store.contacts || [];
+
+  const nextTaskParts: string[] = [];
+  if (nextRem) {
+    nextTaskParts.push(`Reminder: ${nextRem.title} at ${formatTime12h(nextRem.time)}`);
+  }
+  if (pendingMeds[0]) {
+    nextTaskParts.push(
+      `Medicine: ${pendingMeds[0].name} (${pendingMeds[0].dosage}) at ${pendingMeds[0].times?.[0] || "scheduled time"}`,
+    );
+  }
+  if (pendingRoutines[0]) {
+    nextTaskParts.push(`Routine: ${pendingRoutines[0].activity} at ${pendingRoutines[0].time}`);
+  }
+  if (nextAppt) {
+    nextTaskParts.push(`Appointment: ${nextAppt.title} on ${nextAppt.date} at ${nextAppt.time}`);
+  }
+
+  return {
+    userName: store.profile?.full_name || "Senior",
+    userAge: store.profile?.age_range || "70",
+    userRegion: store.profile?.selected_state || "India",
+    medicinesCount: (store.medicines || []).length,
+    pendingMeds:
+      pendingMeds.length > 0
+        ? pendingMeds
+            .slice(0, 4)
+            .map((m) => `${m.name} (${m.dosage} at ${(m.times || []).join(", ")}, stock: ${m.stock})`)
+            .join("; ")
+        : (store.medicines || []).length > 0
+          ? "All scheduled medicines taken today"
+          : "None scheduled",
+    routinesCompleted: `${doneRoutines}/${totalRoutines} done${pendingRoutines[0] ? `. Next: ${pendingRoutines[0].activity} (${pendingRoutines[0].time})` : ". All routines completed!"}`,
+    nextAppointment: nextAppt
+      ? `${nextAppt.title} on ${nextAppt.date} at ${nextAppt.time}${nextAppt.location ? ` (${nextAppt.location})` : ""}`
+      : "None scheduled",
+    remindersSummary:
+      todayRems.length > 0
+        ? todayRems
+            .slice(0, 6)
+            .map((r) => `${formatTime12h(r.time)} - ${r.title}`)
+            .join("; ")
+        : "No pending reminders today",
+    nextTaskSummary: nextTaskParts.slice(0, 3).join(" | ") || "All tasks completed for now!",
+    hydrationSummary: `${store.hydrationGlasses || 0}/${store.hydrationTarget || 8} glasses`,
+    moodSummary: store.todaysMood || "Not logged today",
+    familySummary:
+      contacts.length > 0
+        ? contacts
+            .slice(0, 4)
+            .map((c) => `${c.name} (${c.relationship})`)
+            .join(", ")
+        : "Available in Family Tree",
+    gamesSummary: `${(store.gameSessions || []).length} sessions played; 12 calm games available`,
+  };
+}
+
+function evaluateNextTaskAndBriefing(
+  query: string,
+  store: MemoryBondStore,
+  lang: string,
+  locale: string,
+): ProcessedVoiceOutput | null {
+  const t = query.toLowerCase().trim();
+  const isBriefingOrNext =
+    /\b(next task|what next|what'?s next|agla kaam|agla kam|aaj ka plan|daily briefing|today'?s plan|aaj kya pending|kya baki hai|aur kya hai|uske baad|mera schedule|today schedule|what should i do next|what do i have to do)\b/i.test(
+      t,
+    ) ||
+    t.includes("अगला काम") ||
+    t.includes("आज का प्लान") ||
+    t.includes("और क्या है") ||
+    t.includes("આગલું કામ") ||
+    t.includes("આજનો પ્લાન");
+
+  if (!isBriefingOrNext) return null;
+
+  const todayRems = getTodayReminders(store);
+  const nextRem = getNextReminder(store);
+  const pendingMeds = getPendingMedsList(store);
+  const pendingRoutines = getPendingRoutinesList(store);
+  const nextAppt = getSortedAppointments(store)[0];
+  const waterDone = store.hydrationGlasses || 0;
+  const waterTarget = store.hydrationTarget || 8;
+
+  const partsHi: string[] = [];
+  const partsGu: string[] = [];
+  const partsEn: string[] = [];
+
+  if (pendingMeds[0]) {
+    const m = pendingMeds[0];
+    partsHi.push(`दवा: ${m.name} (${m.times?.[0] || "निर्धारित समय"})`);
+    partsGu.push(`દવા: ${m.name} (${m.times?.[0] || "સમય"})`);
+    partsEn.push(`Medicine: ${m.name} at ${m.times?.[0] || "scheduled time"}`);
+  }
+  if (nextRem) {
+    partsHi.push(`रिमाइंडर: ${nextRem.title} (${formatTime12h(nextRem.time, "hi-IN")})`);
+    partsGu.push(`રિમાઇન્ડર: ${nextRem.title} (${formatTime12h(nextRem.time, "gu-IN")})`);
+    partsEn.push(`Reminder: ${nextRem.title} at ${formatTime12h(nextRem.time, "en-IN")}`);
+  }
+  if (pendingRoutines[0]) {
+    const r = pendingRoutines[0];
+    partsHi.push(`रूटीन: ${r.activity} (${r.time})`);
+    partsGu.push(`દિનચર્યા: ${r.activity} (${r.time})`);
+    partsEn.push(`Routine: ${r.activity} at ${r.time}`);
+  }
+  if (nextAppt) {
+    partsHi.push(`डॉक्टर अपॉइंटमेंट: ${nextAppt.title} (${nextAppt.date}, ${nextAppt.time})`);
+    partsGu.push(`ડૉક્ટર મુલાકાત: ${nextAppt.title} (${nextAppt.date}, ${nextAppt.time})`);
+    partsEn.push(`Appointment: ${nextAppt.title} on ${nextAppt.date} at ${nextAppt.time}`);
+  }
+
+  let responseText = "";
+  if (lang === "gu") {
+    responseText =
+      partsGu.length > 0
+        ? `તમારા આગામી કામો: ${partsGu.join(" • ")}. પાણી: ${waterDone}/${waterTarget} ગ્લાસ. આજે કુલ ${todayRems.length} રિમાઇન્ડર બાકી છે.`
+        : `શાબાશ! આજના બધા મુખ્ય કામો પૂરા થઈ ગયા છે. પાણી: ${waterDone}/${waterTarget} ગ્લાસ.`;
+  } else if (lang === "en") {
+    responseText =
+      partsEn.length > 0
+        ? `Your next tasks are: ${partsEn.join(". ")}. Hydration: ${waterDone}/${waterTarget} glasses. You have ${todayRems.length} active reminder(s) today.`
+        : `Everything scheduled for today is done! Hydration: ${waterDone}/${waterTarget} glasses. Would you like to play a memory game?`;
+  } else {
+    responseText =
+      partsHi.length > 0
+        ? `आपका अगला काम: ${partsHi.join("। ")}. पानी: ${waterDone}/${waterTarget} गिलास। आज कुल ${todayRems.length} रिमाइंडर बाकी हैं।`
+        : `बहुत बढ़िया! आज के सभी मुख्य काम पूरे हो चुके हैं। पानी: ${waterDone}/${waterTarget} गिलास। चाहें तो एक शांत मेमोरी गेम खेलें!`;
+  }
+
+  updateVoiceContext({ lastTopic: "Next Task", lastResponse: responseText });
+  return {
+    intent: "REMINDER_QUERY",
+    responseText,
+    detectedLocale: locale,
+    languageName: lang === "gu" ? "Gujarati" : lang === "en" ? "English" : "Hindi",
+    suggestedAction: "view_routine",
+  };
+}
+
+function evaluateStoreActions(
+  query: string,
+  store: MemoryBondStore,
+  lang: string,
+  locale: string,
+  onNavigate?: (view: string) => void,
+): ProcessedVoiceOutput | null {
+  const t = query.toLowerCase().trim();
+  const langName =
+    SUPPORTED_LANGUAGES.find((l) => l.locale === locale)?.name ||
+    (lang === "gu" ? "Gujarati" : lang === "en" ? "English" : "Hindi");
+
+  // A. ADD WATER / HYDRATION ACTION
+  const isAddWater =
+    (/\b(add water|drink water|drank water|log water|1 glass water|one glass water|paani piya|pani piya|paani add|pani add|pani jodo|paani jodo|hydrate)\b/i.test(
+      t,
+    ) ||
+      t.includes("पानी पिया") ||
+      t.includes("पानी जोड़ो") ||
+      t.includes("પાણી પીધું") ||
+      t.includes("પાણી ઉમેરો")) &&
+    !t.includes("remind") &&
+    !t.includes("रिमाइंडर") &&
+    !t.includes("યાદ") &&
+    !t.includes("remember");
+
+  if (isAddWater) {
+    store.addHydrationGlass();
+    const target = store.hydrationTarget || 8;
+    const updated = Math.min((store.hydrationGlasses || 0) + 1, Math.max(target, (store.hydrationGlasses || 0) + 1));
+    const reply =
+      lang === "gu"
+        ? `બહુ સરસ! મેં 1 ગ્લાસ પાણી ઉમેરી દીધું છે. હવે આજનો કુલ આંકડો ${updated}/${target} ગ્લાસ છે.`
+        : lang === "en"
+          ? `Great! I logged 1 glass of water. Your hydration progress is now ${updated} of ${target} glasses.`
+          : `बहुत बढ़िया! मैंने 1 गिलास पानी जोड़ दिया है। अब आज आपने ${updated}/${target} गिलास पानी पी लिया है।`;
+    return {
+      intent: "APP_HELP",
+      responseText: reply,
+      detectedLocale: locale,
+      languageName: langName,
+      isActionCompleted: true,
+    };
+  }
+
+  // B. CHECK HYDRATION STATUS
+  const isWaterQuery =
+    /\b(kitna paani|kitna pani|water count|hydration|glasses of water|how much water)\b/i.test(t) ||
+    t.includes("कितना पानी") ||
+    t.includes("કેટલું પાણી");
+  if (isWaterQuery) {
+    const done = store.hydrationGlasses || 0;
+    const target = store.hydrationTarget || 8;
+    const reply =
+      lang === "gu"
+        ? `આજે તમે ${target} માંથી ${done} ગ્લાસ પાણી પીધું છે.`
+        : lang === "en"
+          ? `You have logged ${done} out of ${target} glasses of water today.`
+          : `आज आपने ${target} में से ${done} गिलास पानी पिया है।`;
+    return { intent: "APP_HELP", responseText: reply, detectedLocale: locale, languageName: langName };
+  }
+
+  // C. MARK MEDICINE TAKEN
+  const isTookMed =
+    /\b(i took my medicine|took medicine|mark medicine taken|medicine taken|dawa le li|dawai le li|dava lai lidhi|goli le li)\b/i.test(
+      t,
+    ) ||
+    t.includes("दवा ले ली") ||
+    t.includes("दवाई ले ली") ||
+    t.includes("गोली ले ली") ||
+    t.includes("દવા લઈ લીધી");
+  if (isTookMed) {
+    const pending = getPendingMedsList(store);
+    const matched =
+      pending.find((m) => t.includes(m.name.toLowerCase().split(" ")[0] || "___")) || pending[0];
+    if (!matched) {
+      const reply =
+        lang === "gu"
+          ? "આજની તમારી બધી દવાઓ પહેલેથી જ લેવાયેલી નોંધાયેલી છે."
+          : lang === "en"
+            ? "All of your scheduled medicines are already marked as taken today."
+            : "आज की आपकी सभी दवाइयाँ पहले से ही 'ली जा चुकी' दर्ज हैं।";
+      return { intent: "MEDICINE_QUERY", responseText: reply, detectedLocale: locale, languageName: langName };
+    }
+    store.markMedicineStatus(matched.id, "taken");
+    const reply =
+      lang === "gu"
+        ? `નોંધી લીધું! ${matched.name} ને 'લીધી' તરીકે માર્ક કરી દીધી છે.`
+        : lang === "en"
+          ? `Done! I marked ${matched.name} as taken today.`
+          : `हो गया! मैंने ${matched.name} को आज के लिए 'ले ली गई' दर्ज कर दिया है।`;
+    return {
+      intent: "MEDICINE_QUERY",
+      responseText: reply,
+      detectedLocale: locale,
+      languageName: langName,
+      suggestedAction: "take_medicine",
+      isActionCompleted: true,
+    };
+  }
+
+  // D. ALL MEDICINES / REFILL STOCK QUERY
+  const isAllMedsQuery =
+    /\b(all medicines|my medicines|medicine list|refill|low stock|meri sabhi dawa|saari dawa|dawai list)\b/i.test(
+      t,
+    ) ||
+    t.includes("सभी दवा") ||
+    t.includes("दवा की लिस्ट") ||
+    t.includes("रिफिल") ||
+    t.includes("બધી દવા");
+  if (isAllMedsQuery) {
+    const meds = store.medicines || [];
+    if (meds.length === 0) {
+      return {
+        intent: "MEDICINE_QUERY",
+        responseText:
+          lang === "gu"
+            ? "અત્યારે કોઈ દવા ઉમેરેલી નથી."
+            : lang === "en"
+              ? "No medicines are currently saved in Memory Bond."
+              : "अभी Memory Bond में कोई दवा सेव नहीं है।",
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+    const lowStock = meds.filter(
+      (m) => m.stock <= m.refill_threshold || (m.daily_usage > 0 && m.stock / m.daily_usage <= 3),
+    );
+    const listStr = meds.map((m) => `${m.name} (${m.times?.[0] || "daily"}, stock ${m.stock})`).join(", ");
+    const lowNote =
+      lowStock.length > 0
+        ? lang === "gu"
+          ? ` રિફિલ ચેતવણી: ${lowStock.map((m) => m.name).join(", ")}.`
+          : lang === "en"
+            ? ` Refill needed soon for: ${lowStock.map((m) => m.name).join(", ")}.`
+            : ` रिफिल अलर्ट: ${lowStock.map((m) => m.name).join(", ")} का स्टॉक कम है।`
+        : "";
+    const reply =
+      lang === "gu"
+        ? `તમારી દવાઓ: ${listStr}.${lowNote}`
+        : lang === "en"
+          ? `Your saved medicines: ${listStr}.${lowNote}`
+          : `आपकी सेव की गई दवाइयाँ: ${listStr}।${lowNote}`;
+    return {
+      intent: "MEDICINE_QUERY",
+      responseText: reply,
+      detectedLocale: locale,
+      languageName: langName,
+      suggestedAction: "take_medicine",
+    };
+  }
+
+  // E. COMPLETE / DELETE REMINDER
+  const isCompleteRem =
+    /\b(mark reminder done|complete reminder|reminder done|reminder complete|kaam ho gaya|reminder ho gaya)\b/i.test(
+      t,
+    ) ||
+    t.includes("रिमाइंडर पूरा") ||
+    t.includes("रिमाइंडर हो गया") ||
+    t.includes("રિમાઇન્ડર પૂરું");
+  if (isCompleteRem) {
+    const todayRems = getTodayReminders(store);
+    const match =
+      todayRems.find((r) =>
+        r.title
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => w.length > 3 && t.includes(w)),
+      ) || todayRems[0];
+    if (!match) {
+      return {
+        intent: "REMINDER_UPDATE",
+        responseText:
+          lang === "en"
+            ? "There are no pending reminders left to complete today."
+            : lang === "gu"
+              ? "આજે પૂરું કરવા માટે કોઈ બાકી રિમાઇન્ડર નથી."
+              : "आज पूरा करने के लिए कोई बाकी रिमाइंडर नहीं है।",
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+    store.markReminderDone(match.id);
+    return {
+      intent: "REMINDER_UPDATE",
+      responseText:
+        lang === "en"
+          ? `Done! I marked "${match.title}" as completed.`
+          : lang === "gu"
+            ? `થઈ ગયું! "${match.title}" પૂર્ણ તરીકે માર્ક કર્યું છે.`
+            : `हो गया! मैंने "${match.title}" को पूरा दर्ज कर दिया है।`,
+      detectedLocale: locale,
+      languageName: langName,
+      isActionCompleted: true,
+    };
+  }
+
+  const isDeleteRem =
+    /\b(delete reminder|remove reminder|reminder delete|reminder hatao)\b/i.test(t) ||
+    t.includes("रिमाइंडर हटाओ") ||
+    t.includes("रिमाइंडर डिलीट");
+  if (isDeleteRem) {
+    const allRems = [...getTodayReminders(store), ...getUpcomingReminders(store)];
+    const match =
+      allRems.find((r) =>
+        r.title
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => w.length > 3 && t.includes(w)),
+      ) || allRems[0];
+    if (!match) {
+      return {
+        intent: "REMINDER_DELETE",
+        responseText:
+          lang === "en"
+            ? "No matching reminder was found to delete."
+            : "हटाने के लिए कोई रिमाइंडर नहीं मिला।",
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+    store.deleteReminder(match.id);
+    return {
+      intent: "REMINDER_DELETE",
+      responseText:
+        lang === "en"
+          ? `Deleted the reminder "${match.title}".`
+          : `मैंने "${match.title}" रिमाइंडर हटा दिया है।`,
+      detectedLocale: locale,
+      languageName: langName,
+      isActionCompleted: true,
+    };
+  }
+
+  // F. ROUTINE CHECK & MARK ROUTINE DONE
+  const isRoutineDone =
+    /\b(walk done|walk ho gaya|breakfast done|nashta ho gaya|yoga done|routine done)\b/i.test(t) ||
+    t.includes("वॉक हो गया") ||
+    t.includes("नाश्ता हो गया") ||
+    t.includes("रूटीन हो गया");
+  if (isRoutineDone) {
+    const pendingR = getPendingRoutinesList(store);
+    const match =
+      pendingR.find((r) =>
+        r.activity
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => w.length > 3 && t.includes(w)),
+      ) || pendingR[0];
+    if (match) {
+      store.toggleRoutineDone(match.id);
+      return {
+        intent: "APP_HELP",
+        responseText:
+          lang === "en"
+            ? `Great job! I checked off "${match.activity}" from your daily routine.`
+            : lang === "gu"
+              ? `શાબાશ! "${match.activity}" દિનચર્યામાં પૂર્ણ કર્યું છે.`
+              : `शाबाश! मैंने आपकी दिनचर्या में "${match.activity}" पूरा कर दिया है।`,
+        detectedLocale: locale,
+        languageName: langName,
+        isActionCompleted: true,
+      };
+    }
+  }
+
+  // G. MOOD CHECK-IN
+  const moodMap: Array<{ id: string; hi: string; gu: string; en: string; words: string[] }> = [
+    { id: "happy", hi: "खुश", gu: "ખુશ", en: "happy", words: ["happy", "khush", "खुश", "ખુશ", "great", "bahut accha"] },
+    { id: "good", hi: "अच्छा", gu: "સારું", en: "good", words: ["feeling good", "accha lag raha", "theek hoon", "fine"] },
+    { id: "worried", hi: "चिंतित", gu: "ચિંતિત", en: "worried", words: ["worried", "chinta", "चिंता", "tension", "ચિંતા"] },
+    { id: "sad", hi: "उदास", gu: "ઉદાસ", en: "sad", words: ["i feel sad", "feeling sad", "udaas", "उदास", "ઉદાસ"] },
+  ];
+  const detectedMood = moodMap.find((m) => m.words.some((w) => t.includes(w)));
+  if (
+    detectedMood &&
+    (/\b(feel|feeling|mood|hoon|hun|chu)\b/i.test(t) || t.includes("मूड") || t.includes("મૂડ"))
+  ) {
+    store.setTodaysMood(detectedMood.id);
+    const reply =
+      lang === "gu"
+        ? `આભાર, મેં તમારો આજનો મૂડ '${detectedMood.gu}' તરીકે નોંધી લીધો છે.`
+        : lang === "en"
+          ? `Thank you for sharing. I saved today's mood as ${detectedMood.en}.`
+          : `बताने के लिए धन्यवाद! मैंने आपका आज का मूड '${detectedMood.hi}' दर्ज कर लिया है।`;
+    return {
+      intent: "GENERAL_CONVERSATION",
+      responseText: reply,
+      detectedLocale: locale,
+      languageName: langName,
+      isActionCompleted: true,
+    };
+  }
+
+  // H. APPOINTMENTS QUERY
+  const isApptQuery =
+    /\b(appointment|doctor visit|doctor kab|next doctor|agla doctor|clinic|hospital)\b/i.test(t) ||
+    t.includes("अपॉइंटमेंट") ||
+    t.includes("डॉक्टर कब") ||
+    t.includes("એપોઇન્ટમેન્ટ");
+  if (isApptQuery) {
+    const appts = getSortedAppointments(store);
+    if (appts.length === 0) {
+      return {
+        intent: "APPOINTMENT_QUERY",
+        responseText:
+          lang === "en"
+            ? "You have no doctor appointments scheduled right now."
+            : lang === "gu"
+              ? "હાલમાં કોઈ ડૉક્ટર એપોઇન્ટમેન્ટ નથી."
+              : "अभी कोई डॉक्टर अपॉइंटमेंट निर्धारित नहीं है।",
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+    const next = appts[0]!;
+    return {
+      intent: "APPOINTMENT_QUERY",
+      responseText:
+        lang === "en"
+          ? `Your next appointment is ${next.title} on ${next.date} at ${next.time}${next.location ? ` (${next.location})` : ""}.`
+          : lang === "gu"
+            ? `તમારી આગામી એપોઇન્ટમેન્ટ ${next.title}, તારીખ ${next.date}, સમય ${next.time}.`
+            : `आपका अगला अपॉइंटमेंट ${next.title}, दिनांक ${next.date}, समय ${next.time}${next.location ? ` (${next.location})` : ""} पर है।`,
+      detectedLocale: locale,
+      languageName: langName,
+    };
+  }
+
+  // I. PERSONAL MEMORY Q&A: Birthdays, Who is X?, Home Address, Past Memories
+  const isAddressQuery =
+    /\b(home address|my address|where do i live|mera pata|ghar ka pata|ghar ka rasta|maru sarnamu)\b/i.test(t) ||
+    t.includes("मेरा पता") ||
+    t.includes("घर का पता") ||
+    t.includes("મારું સરનામું");
+  if (isAddressQuery) {
+    const addr = store.profile?.home_address?.trim();
+    return {
+      intent: "MEMORY_CUE",
+      responseText: addr
+        ? lang === "gu"
+          ? `તમારું ઘરનું સરનામું: ${addr}. તમે સુરક્ષિત છો.`
+          : lang === "en"
+            ? `Your home address is ${addr}. You are safe.`
+            : `आपका घर का पता है: ${addr}। आप सुरक्षित हैं।`
+        : lang === "en"
+          ? "Your home address is not saved yet. Your caregiver can add it in Settings."
+          : "आपका पूरा पता अभी सेटिंग्स में सेव नहीं है। आपके केयरगिवर इसे Settings में जोड़ सकते हैं।",
+      detectedLocale: locale,
+      languageName: langName,
+    };
+  }
+
+  const isBirthdayOrWhoQuery =
+    /\b(birthday|janamdin|janmdin|who is|ye kaun|yeh kaun|kaun hai|kaun hain)\b/i.test(t) ||
+    t.includes("जन्मदिन") ||
+    t.includes("कौन है") ||
+    t.includes("કોણ છે");
+  if (isBirthdayOrWhoQuery) {
+    const contacts = store.contacts || [];
+    const matchedPerson = contacts.find((c) => {
+      const first = c.name.toLowerCase().split(" ")[0] || "___";
+      const rel = c.relationship.toLowerCase();
+      return t.includes(first) || (rel.length > 2 && t.includes(rel));
+    });
+    if (matchedPerson) {
+      const bdayPart = matchedPerson.birthday ? ` Birthday: ${matchedPerson.birthday}.` : "";
+      const notePart = matchedPerson.voice_memory || matchedPerson.notes || "";
+      return {
+        intent: "FAMILY_QUERY",
+        responseText:
+          lang === "gu"
+            ? `${matchedPerson.name} તમારા ${matchedPerson.relationship} છે. ${notePart}${bdayPart}`
+            : lang === "en"
+              ? `${matchedPerson.name} is your ${matchedPerson.relationship}. ${notePart}${bdayPart}`
+              : `${matchedPerson.name} आपके ${matchedPerson.relationship} हैं। ${notePart}${bdayPart}`,
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+  }
+
+  const isPastMemoryQuery =
+    /\b(purani yaad|my memory|my journal|saved memories|meri yaad)\b/i.test(t) ||
+    t.includes("पुरानी याद") ||
+    t.includes("मेरी याद");
+  if (isPastMemoryQuery) {
+    const journalEntry = store.journal?.[0];
+    const cueEntry = store.memoryCues?.[0];
+    const title = journalEntry?.title || cueEntry?.title;
+    const body = journalEntry?.body || cueEntry?.detail;
+    if (title && body) {
+      return {
+        intent: "MEMORY_CUE",
+        responseText:
+          lang === "en"
+            ? `From your memories — ${title}: ${body}`
+            : `आपकी यादों में से — ${title}: ${body}`,
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+  }
+
+  // I2. FAMILY CONTACTS QUERY
+  const isFamilyQuery =
+    /\b(my family|family members|family contacts|emergency contact|parivar|who can i call)\b/i.test(t) ||
+    t.includes("परिवार") ||
+    t.includes("પરિવાર");
+  if (isFamilyQuery && !t.includes("open") && !t.includes("kholo")) {
+    const contacts = store.contacts || [];
+    if (contacts.length === 0) {
+      return {
+        intent: "FAMILY_QUERY",
+        responseText:
+          lang === "en"
+            ? "You can view or add family contacts in the Family Tree screen."
+            : "आप Family Tree स्क्रीन में अपने परिवार के संपर्क देख या जोड़ सकते हैं।",
+        detectedLocale: locale,
+        languageName: langName,
+      };
+    }
+    const names = contacts.slice(0, 4).map((c) => `${c.name} (${c.relationship})`).join(", ");
+    return {
+      intent: "FAMILY_QUERY",
+      responseText:
+        lang === "en"
+          ? `Your saved family contacts are: ${names}.`
+          : lang === "gu"
+            ? `તમારા પરિવારના સંપર્કો: ${names}.`
+            : `आपके सहेजे गए परिवार के सदस्य: ${names}।`,
+      detectedLocale: locale,
+      languageName: langName,
+      suggestedAction: "call_family",
+    };
+  }
+
+  // J. DIRECT NAVIGATION TO ANY APP SCREEN
+  const navRoutes: Array<{ tab: string; keywords: string[]; labelHi: string; labelGu: string; labelEn: string }> = [
+    { tab: "reminders", keywords: ["open reminders", "show reminders", "reminders kholo", "reminder screen", "रिमाइंडर खोलो"], labelHi: "रिमाइंडर", labelGu: "રિમાઇન્ડર", labelEn: "Reminders" },
+    { tab: "medicines", keywords: ["open medicines", "show medicines", "medicine screen", "dawa kholo", "दवा खोलो"], labelHi: "दवाइयाँ", labelGu: "દવાઓ", labelEn: "Medicines" },
+    { tab: "appointments", keywords: ["open appointments", "show appointments", "appointment kholo", "अपॉइंटमेंट खोलो"], labelHi: "अपॉइंटमेंट", labelGu: "એપોઇન્ટમેન્ટ", labelEn: "Appointments" },
+    { tab: "routine", keywords: ["open routine", "open garden", "memory garden", "routine kholo", "रूटीन खोलो", "गार्डन खोलो"], labelHi: "डेली रूटीन और मेमोरी गार्डन", labelGu: "દિનચર્યા અને મેમરી ગાર્ડન", labelEn: "Daily Routine & Memory Garden" },
+    { tab: "cultural", keywords: ["open cultural", "cultural hub", "culture kholo", "कल्चरल हब खोलो"], labelHi: "कल्चरल हब", labelGu: "કલ્ચરલ હબ", labelEn: "Cultural Hub" },
+    { tab: "family_tree", keywords: ["open family", "family tree", "family kholo", "परिवार खोलो"], labelHi: "फैमिली ट्री", labelGu: "ફેમિલી ટ્રી", labelEn: "Family Tree" },
+    { tab: "journal", keywords: ["open journal", "memory journal", "open memories", "जर्नल खोलो"], labelHi: "मेमोरी जर्नल", labelGu: "મેમરી જર્નલ", labelEn: "Memory Journal" },
+    { tab: "ner_logistics", keywords: ["open road help", "ner road", "safety map", "road help"], labelHi: "रोड हेल्प और सुरक्षा मैप", labelGu: "રોડ હેલ્પ", labelEn: "NER Road Help & Map" },
+    { tab: "settings", keywords: ["open settings", "setting kholo", "सेटिंग खोलो"], labelHi: "सेटिंग्स", labelGu: "સેટિંગ્સ", labelEn: "Settings" },
+    { tab: "home", keywords: ["go home", "open home", "home screen", "होम खोलो"], labelHi: "होम", labelGu: "હોમ", labelEn: "Home" },
+  ];
+  for (const r of navRoutes) {
+    if (r.keywords.some((kw) => t.includes(kw))) {
+      onNavigate?.(r.tab);
+      return {
+        intent: "NAVIGATE",
+        responseText:
+          lang === "en"
+            ? `Opening ${r.labelEn} now.`
+            : lang === "gu"
+              ? `${r.labelGu} ખોલી રહ્યા છીએ.`
+              : `${r.labelHi} खोल रहा हूँ।`,
+        detectedLocale: locale,
+        languageName: langName,
+        targetView: r.tab,
+        isActionCompleted: true,
+      };
+    }
   }
 
   return null;
@@ -815,7 +1527,7 @@ export async function processVoiceQuery(
     };
   }
 
-  // Check if query is an explicit Reminder / Action request
+  // Check if query is an explicit Reminder / Action request (create OR query)
   const isReminderRequest =
     query.includes("याद") ||
     query.includes("रिमाइंडर") ||
@@ -824,6 +1536,40 @@ export async function processVoiceQuery(
     query.includes("remind") ||
     query.includes("alarm") ||
     query.includes("अलार्म");
+
+  const isReminderQueryPhrase =
+    /\b(my reminders|today'?s reminders|what reminders|next reminder|agla reminder|aaj ke reminder|mere reminder|reminders do i have)\b/i.test(
+      query,
+    ) ||
+    query.includes("आज के रिमाइंडर") ||
+    query.includes("अगला रिमाइंडर") ||
+    query.includes("मेरे रिमाइंडर");
+
+  if (isReminderQueryPhrase) {
+    const isNext =
+      /\b(next reminder|agla reminder)\b/i.test(query) || query.includes("अगला रिमाइंडर");
+    const responseText = isNext
+      ? formatNextReminderForSpeech(getNextReminder(store), detectedLocale)
+      : formatRemindersForSpeech(getTodayReminders(store), detectedLocale);
+    updateVoiceContext({ lastTopic: "Reminders", lastResponse: responseText });
+    return {
+      intent: "REMINDER_QUERY",
+      responseText,
+      detectedLocale,
+      languageName: langConfig.name,
+    };
+  }
+
+  // 2B. Check Next Task / Daily Briefing & Direct App Actions
+  const storeActionResult = evaluateStoreActions(query, store, langCode, detectedLocale, onNavigate);
+  if (storeActionResult) {
+    return storeActionResult;
+  }
+
+  const nextTaskResult = evaluateNextTaskAndBriefing(query, store, langCode, detectedLocale);
+  if (nextTaskResult) {
+    return nextTaskResult;
+  }
 
   if (isReminderRequest) {
     const parsedIntent = parseVoiceIntent(query, store, detectedLocale);
@@ -892,6 +1638,16 @@ export async function processVoiceQuery(
         responseText: parsedIntent.message,
         detectedLocale,
         languageName: langConfig.name,
+      };
+    } else if (parsedIntent.type === "ANSWER" && parsedIntent.message) {
+      updateVoiceContext({ lastTopic: "Reminder", lastResponse: parsedIntent.message });
+      return {
+        intent: "REMINDER_CREATE",
+        responseText: parsedIntent.message,
+        detectedLocale,
+        languageName: langConfig.name,
+        suggestedAction: "create_reminder",
+        isActionCompleted: true,
       };
     }
   }
@@ -1030,41 +1786,82 @@ export async function processVoiceQuery(
     };
   }
 
-  // 13. Call Lovable AI Gateway (Full Gemini 3.8 Flash LLM for open-ended queries)
-  try {
-    const medSummary = (store.medicines || []).map((m: any) => `${m.name} (${m.dosage} at ${(m.times || []).join(", ")})`).join("; ");
-    const appointmentSummary = (store.appointments || []).map((a: any) => `${a.title} with ${a.doctor} at ${a.time}`).join("; ");
+  // 13. Call Server AI Gateway (with 60s circuit breaker so 10-20+ consecutive questions NEVER stall/lag!)
+  if (Date.now() >= aiGatewayCooldownUntil) {
+    try {
+      const liveContext = buildLiveAppContext(store);
 
-    const res: VoiceAssistantResponse = await askVoiceAssistant({
-      data: {
-        query,
-        history,
-        context: {
-          userName: store.profile.full_name || "Senior",
-          userAge: store.profile.age_range || "70",
-          userRegion: store.profile.selected_state || "India",
-          medicinesCount: store.medicines.length,
-          pendingMeds: medSummary || "None scheduled",
-          routinesCompleted: "Active daily routine",
-          nextAppointment: appointmentSummary || "None today",
+      const safeHistory = history
+        .slice(-10)
+        .filter((h) => h && typeof h.content === "string" && h.content.trim().length > 0)
+        .map((h) => ({
+          role: h.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: h.content.trim().slice(0, 1400),
+        }));
+
+      const res: VoiceAssistantResponse = await askVoiceAssistant({
+        data: {
+          query: query.slice(0, 1400),
+          history: safeHistory,
+          context: liveContext,
+          preferredLocale: detectedLocale,
         },
-        preferredLocale: detectedLocale,
-      },
-    });
+      });
 
-    if (res && res.reply && res.reply.trim()) {
-      const cleanReply = cleanAIResponse(res.reply);
-      updateVoiceContext({ lastTopic: query, lastResponse: cleanReply });
-      return {
-        intent: "GENERAL_KNOWLEDGE",
-        responseText: cleanReply,
-        detectedLocale: res.detectedLocale || detectedLocale,
-        languageName: res.languageName || langConfig.name,
-        suggestedAction: res.suggestedAction || "none",
-      };
+      if (res?.source === "local_fallback" && res.aiError) {
+        if (
+          res.aiError === "missing_key" ||
+          res.aiError === "invalid_key_format" ||
+          res.aiError === "unauthorized" ||
+          res.aiError === "credits_exhausted"
+        ) {
+          aiGatewayCooldownUntil = Date.now() + 60_000;
+          lastGatewayError = res.aiError;
+          lastGatewayDiagnostic = res.diagnosticMessage || null;
+        }
+      } else if (res?.source === "ai_live") {
+        resetAIGatewayCooldown();
+      }
+
+      if (res && res.reply && res.reply.trim()) {
+        const cleanReply = cleanAIResponse(res.reply);
+        updateVoiceContext({ lastTopic: query, lastResponse: cleanReply });
+        return {
+          intent: "GENERAL_KNOWLEDGE",
+          responseText: cleanReply,
+          detectedLocale: res.detectedLocale || detectedLocale,
+          languageName: res.languageName || langConfig.name,
+          suggestedAction: res.suggestedAction || "none",
+          aiSource: res.source,
+          aiProvider: res.provider,
+          aiError: res.aiError,
+          aiDiagnostic: res.diagnosticMessage,
+        };
+      }
+    } catch (err) {
+      aiGatewayCooldownUntil = Date.now() + 30_000;
+      lastGatewayError = "network_error";
+      lastGatewayDiagnostic = "Server AI unreachable — answering smoothly with built-in App Agent.";
+      console.debug("[VoiceIntelligence] Gateway call deferred to local fallback:", err);
     }
-  } catch (err) {
-    console.debug("[VoiceIntelligence] Gateway call deferred to local fallback:", err);
+  } else {
+    // Cooldown active — answer immediately using live app context with zero delay!
+    const liveContext = buildLiveAppContext(store);
+    const instantReply =
+      langCode === "gu"
+        ? `હું અહીં છું! તમારું આગલું કામ: ${liveContext.nextTaskSummary}. તમે 'આગલું કામ શું છે?', '1 ગ્લાસ પાણી ઉમેરો', 'મારા રિમાઇન્ડર', અથવા 'એપમાં શું શું છે?' પૂછી શકો છો.`
+        : langCode === "en"
+          ? `I'm here and ready! Right now: ${liveContext.nextTaskSummary}. You can ask 'What is my next task?', 'Today's reminders', 'Add 1 glass water', 'I took my medicine', 'What is in this app?', or 'Tell me a story'.`
+          : `मैं सुन रहा हूँ! अभी आपका मुख्य काम: ${liveContext.nextTaskSummary}। आप मुझसे 'अगला काम क्या है?', 'आज के रिमाइंडर', '1 गिलास पानी जोड़ो', 'मैंने दवा ले ली', 'इस ऐप में क्या क्या है?', या 'कोई कहानी सुनाओ' पूछ सकते हैं।`;
+    return {
+      intent: "GENERAL_CONVERSATION",
+      responseText: instantReply,
+      detectedLocale,
+      languageName: langConfig.name,
+      aiSource: "local_fallback",
+      aiError: lastGatewayError || undefined,
+      aiDiagnostic: lastGatewayDiagnostic || undefined,
+    };
   }
 
   // 14. Honest Unknown Answer (Never Hallucinate / Never Generic Reminder)

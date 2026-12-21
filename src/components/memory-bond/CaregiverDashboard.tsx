@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   HeartHandshake,
   AlertTriangle,
@@ -44,6 +44,9 @@ import type { MemoryBondStore } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
 import { QRCodeDisplay } from "./QRCodeDisplay";
 import { CaregiverMonthlySummary } from "./caregiver/CaregiverMonthlySummary";
+import { CaregiverExtrasSection } from "./caregiver/CaregiverExtras";
+import { CaregiverPhotoVerifyCard } from "./caregiver/CaregiverPhotoVerifyCard";
+import { DoctorVisitSummaryModal } from "./DoctorVisitSummaryModal";
 import { generateSecurePairingToken } from "@/lib/caregiverPairing.functions";
 import { motion } from "motion/react";
 
@@ -63,6 +66,7 @@ export function CaregiverDashboard({
   const [isAlertConfigOpen, setIsAlertConfigOpen] = useState<boolean>(false);
   const [isReportOpen, setIsReportOpen] = useState<boolean>(false);
   const [isMonthlySummaryOpen, setIsMonthlySummaryOpen] = useState<boolean>(false);
+  const [isDoctorSummaryOpen, setIsDoctorSummaryOpen] = useState<boolean>(false);
   const [alertCategoryFilter, setAlertCategoryFilter] = useState<string>("all");
   const [trendTab, setTrendTab] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [chartCategory, setChartCategory] = useState<"overall" | "memory" | "attention" | "pattern">("overall");
@@ -91,7 +95,7 @@ export function CaregiverDashboard({
   const [signedPairingToken, setSignedPairingToken] = useState<string | null>(null);
   const [isRefreshingToken, setIsRefreshingToken] = useState<boolean>(false);
 
-  const refreshPairingToken = async () => {
+  const refreshPairingToken = useCallback(async () => {
     setIsRefreshingToken(true);
     try {
       const res = await generateSecurePairingToken({
@@ -110,11 +114,11 @@ export function CaregiverDashboard({
     } finally {
       setIsRefreshingToken(false);
     }
-  };
+  }, [caregiverUniqueCode, store.profile.full_name, store.profile.phone]);
 
   useEffect(() => {
     refreshPairingToken();
-  }, [caregiverUniqueCode]);
+  }, [refreshPairingToken]);
 
   const [alertConfig, setAlertConfig] = useState(
     store.profile.caregiver_alerts || {
@@ -141,6 +145,13 @@ export function CaregiverDashboard({
   };
 
   const todayStr = new Date().toISOString().split("T")[0];
+  const totalMedsCount = store.medicines.length;
+  const takenMedsTodayCount = store.medicines.filter((med) =>
+    store.medicineLogs.some(
+      (l) => l.medicine_id === med.id && l.status === "taken" && l.taken_at.startsWith(todayStr),
+    ),
+  ).length;
+  const unresolvedAlertsCount = store.alerts.filter((a) => !a.resolved).length;
   const routinesDone = store.routines.filter((r) => r.done_date === todayStr).length;
   const recentSos = store.sosEvents[0];
   const lowStockMeds = store.medicines.filter(
@@ -195,7 +206,7 @@ export function CaregiverDashboard({
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-foreground font-display mt-1.5">
-              Meena Patel
+              {activeSenior.name || store.profile.full_name || "Senior"}
             </h2>
             <p className="text-sm font-bold text-muted-foreground mt-0.5">
               Today's Overview
@@ -242,7 +253,9 @@ export function CaregiverDashboard({
               <span>Medicine</span>
               <span className="text-base sm:text-lg">💊</span>
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">3 / 3</div>
+            <div className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
+              {takenMedsTodayCount} / {totalMedsCount}
+            </div>
             <div className="text-[11px] text-muted-foreground font-semibold">Doses confirmed</div>
           </div>
 
@@ -252,7 +265,7 @@ export function CaregiverDashboard({
               <span className="text-base sm:text-lg">💧</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-sky-600 dark:text-sky-400">
-              {store.hydrationGlasses || 5} / {store.hydrationTarget || 8}
+              {store.hydrationGlasses} / {store.hydrationTarget}
             </div>
             <div className="text-[11px] text-muted-foreground font-semibold">Glasses logged</div>
           </div>
@@ -263,7 +276,7 @@ export function CaregiverDashboard({
               <span className="text-base sm:text-lg">🔔</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-rose-600">
-              {store.alerts.filter((a) => !a.resolved).length || 2}
+              {unresolvedAlertsCount}
             </div>
             <div className="text-[11px] text-muted-foreground font-semibold">Pending review</div>
           </div>
@@ -312,6 +325,22 @@ export function CaregiverDashboard({
           </div>
         </div>
       </div>
+
+      {/* 30-MIN ADVANCE ALERTS & SIDE-BY-SIDE MEDICINE PHOTO VERIFICATION */}
+      <CaregiverPhotoVerifyCard store={store} />
+
+      {/* ROUTINE DRIFT, DOCTOR VISIT SUMMARY PDF, VOICE POSTCARDS & SHIFT HANDOVER */}
+      <CaregiverExtrasSection
+        store={store}
+        onOpenDoctorSummary={() => setIsDoctorSummaryOpen(true)}
+      />
+
+      <DoctorVisitSummaryModal
+        isOpen={isDoctorSummaryOpen}
+        onClose={() => setIsDoctorSummaryOpen(false)}
+        store={store}
+        seniorName={activeSenior.name || store.profile.full_name}
+      />
 
       {/* SECTION: CAREGIVER MONTHLY SUMMARY & HEALTH MONITORING (Section 13) */}
       <div className="rounded-3xl border-2 border-indigo-200 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 p-6 sm:p-7 shadow-sm space-y-4">

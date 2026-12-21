@@ -17,6 +17,7 @@ import type { MemoryBondStore } from "@/lib/memoryBondStore";
 import { RegionalLanguageSection } from "./RegionalLanguageSection";
 import { INDIAN_STATES } from "@/lib/panIndiaCulturalRepository";
 import { MemoryBondLogo } from "./MemoryBondLogo";
+import { voiceManager } from "@/lib/voiceProvider";
 
 export function SettingsView({ store }: { store: MemoryBondStore }) {
   const handleFontSizeChange = (size: "normal" | "large" | "xlarge") => {
@@ -329,7 +330,99 @@ export function SettingsView({ store }: { store: MemoryBondStore }) {
               className="rounded-xl mt-1 font-mono"
             />
           </div>
+          <div className="sm:col-span-2">
+            <Label>Home Address (used in Ghar Ka Rasta Orientation Card)</Label>
+            <Input
+              value={store.profile.home_address || ""}
+              onChange={(e) => store.updateProfile({ home_address: e.target.value })}
+              placeholder="e.g. House 14, Zoo Road, Guwahati, Assam"
+              className="rounded-xl mt-1 font-semibold"
+            />
+          </div>
         </div>
+      </div>
+
+      {/* 7B. Caregiver Voice Pace, Safe Zone & Inactivity Check-in */}
+      <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-xs space-y-5">
+        <div>
+          <h3 className="text-xl font-bold text-foreground">Voice Pace & Safety Check-In</h3>
+          <p className="text-sm text-muted-foreground">
+            Tune how slowly Memory Bond speaks and configure optional walk / inactivity check-ins.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-sm font-bold">
+            <Label>Voice Speaking Speed</Label>
+            <span className="text-primary font-mono">
+              {(store.profile.voice_pace ?? 0.88).toFixed(2)}x
+            </span>
+          </div>
+          <input
+            type="range"
+            min="0.7"
+            max="1.1"
+            step="0.02"
+            value={store.profile.voice_pace ?? 0.88}
+            onChange={(e) => {
+              const pace = Number(e.target.value);
+              store.updateProfile({ voice_pace: pace });
+              voiceManager.updateConfig({ speechPace: pace });
+            }}
+            className="w-full accent-[#1E6FD9] cursor-pointer"
+          />
+          <div className="flex justify-between text-[11px] text-muted-foreground font-semibold">
+            <span>Slow & Clear (0.70x)</span>
+            <span>Recommended (0.88x)</span>
+            <span>Normal (1.10x)</span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+          <div>
+            <h4 className="font-bold text-foreground flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 text-primary" /> Safe Zone Walk Alert (Opt-in)
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Caregiver alert if senior walks outside configured radius (requires explicit device location consent).
+            </p>
+          </div>
+          <Switch
+            checked={Boolean(store.profile.safe_zone_enabled)}
+            onCheckedChange={(checked) => store.updateProfile({ safe_zone_enabled: checked })}
+          />
+        </div>
+
+        {store.profile.safe_zone_enabled && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label>Safe Radius (meters)</Label>
+              <Input
+                type="number"
+                min={100}
+                max={5000}
+                value={store.profile.safe_zone_radius_m ?? 500}
+                onChange={(e) =>
+                  store.updateProfile({ safe_zone_radius_m: Math.max(100, Number(e.target.value)) })
+                }
+                className="rounded-xl mt-1 font-mono"
+              />
+            </div>
+            <div>
+              <Label>Inactivity Check-In Interval (hours)</Label>
+              <Input
+                type="number"
+                min={1}
+                max={24}
+                value={store.profile.inactivity_check_hours ?? 4}
+                onChange={(e) =>
+                  store.updateProfile({ inactivity_check_hours: Math.max(1, Number(e.target.value)) })
+                }
+                className="rounded-xl mt-1 font-mono"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 8. Statutory Non-Diagnostic Health & Safety Notice */}

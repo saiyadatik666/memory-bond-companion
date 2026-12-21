@@ -7,8 +7,8 @@ import { BottomNavigation } from "./BottomNavigation";
 
 // Views
 import { SeniorHome } from "./SeniorHome";
+import { UltraEasyModeView } from "./UltraEasyModeView";
 import { CaregiverDashboard } from "./CaregiverDashboard";
-import { HealthcareWorkerDashboard } from "./HealthcareWorkerDashboard";
 import { NorthEastCulturalConnect } from "./NorthEastCulturalConnect";
 import { SocialEngagementModule } from "./SocialEngagementModule";
 import { MedicineManagerView } from "./MedicineManagerView";
@@ -45,6 +45,7 @@ import { Footer } from "./Footer";
 import { FloatingAssistantBubble } from "./FloatingAssistantBubble";
 import { MemoryStoryModal } from "./MemoryStoryModal";
 import { SafeRouteErrorBoundary } from "./SafeRouteErrorBoundary";
+import { MedicineAlertBanner } from "./MedicineAlertBanner";
 
 export function MemoryBondApp() {
   const store = useMemoryBondStore();
@@ -118,7 +119,12 @@ export function MemoryBondApp() {
     return () => window.removeEventListener("storage", handleStorageChange);
   }, [store.profile.role, store.profile.full_name, isAuthenticated]);
 
-  // Listen to Supabase auth events (OAuth redirect, sign in, sign out) with fail-safe error handling
+  const storeRef = useRef(store);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
+
+  // Listen to Supabase auth events (OAuth redirect, sign in, sign out) once on mount
   useEffect(() => {
     let subscription: { unsubscribe: () => void } | undefined;
     try {
@@ -130,15 +136,15 @@ export function MemoryBondApp() {
             try {
               const syncedProfile = await syncUserProfile(user, role);
               const fullName = syncedProfile.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Caregiver";
-              store.updateProfile({ full_name: fullName, role: syncedProfile.role || role });
-              store.setRole(syncedProfile.role || role);
+              storeRef.current.updateProfile({ full_name: fullName, role: syncedProfile.role || role });
+              storeRef.current.setRole(syncedProfile.role || role);
               saveActiveSession({
                 userId: user.id,
                 role: (syncedProfile.role as any) || role,
                 email: user.email,
                 fullName,
               });
-              store.reloadUserData?.();
+              storeRef.current.reloadUserData?.();
               setIsAuthenticated(true);
               const defaultTab = getDefaultTabForRole(syncedProfile.role || role);
               setCurrentTab(defaultTab);
@@ -158,15 +164,15 @@ export function MemoryBondApp() {
             const role = (user.user_metadata?.role as any) === "senior" ? "senior" : "caregiver";
             const syncedProfile = await syncUserProfile(user, role);
             const fullName = syncedProfile.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Caregiver";
-            store.updateProfile({ full_name: fullName, role: syncedProfile.role || role });
-            store.setRole(syncedProfile.role || role);
+            storeRef.current.updateProfile({ full_name: fullName, role: syncedProfile.role || role });
+            storeRef.current.setRole(syncedProfile.role || role);
             saveActiveSession({
               userId: user.id,
               role: (syncedProfile.role as any) || role,
               email: user.email,
               fullName,
             });
-            store.reloadUserData?.();
+            storeRef.current.reloadUserData?.();
             setIsAuthenticated(true);
           }
         }).catch(() => {});
@@ -180,7 +186,7 @@ export function MemoryBondApp() {
         subscription?.unsubscribe?.();
       } catch {}
     };
-  }, [store]);
+  }, []);
 
   // Strict Sign Out Flow: destroys session and returns to login page for clean role selection
   const handleSignOut = useCallback(() => {
@@ -231,15 +237,15 @@ export function MemoryBondApp() {
     setIsSosOpen(false);
   }, []);
 
-  // Scheduled device notifications & reminders watcher with fail-safe error handling
+  // Scheduled device notifications & reminders watcher (single stable interval — zero re-render lag)
   useEffect(() => {
     let interval: number | undefined;
     try {
       requestNotificationPermission();
-      checkScheduledReminders(store);
+      checkScheduledReminders(storeRef.current);
       interval = window.setInterval(() => {
         try {
-          checkScheduledReminders(store);
+          checkScheduledReminders(storeRef.current);
         } catch (err) {
           console.debug("[MemoryBond App] Scheduled reminder check tick:", err);
         }
@@ -252,7 +258,7 @@ export function MemoryBondApp() {
         window.clearInterval(interval);
       }
     };
-  }, [store]);
+  }, []);
 
   // Direct URL parameter synchronization & Route Guard Protection
   useEffect(() => {
@@ -437,15 +443,24 @@ export function MemoryBondApp() {
                 variants={isReduced ? reducedPageTransitionVariants : pageTransitionVariants}
                 className="w-full"
               >
-              {/* Senior Home: Accessible ONLY to Senior role */}
+              {/* Senior Home: Accessible ONLY to Senior role (renders Ultra Easy Mode when enabled) */}
               {currentTab === "home" && (
                 currentRole === "senior" ? (
-                  <SeniorHome
-                    store={store}
-                    onNavigate={handleNavigate}
-                    onOpenSos={handleOpenSos}
-                    onOpenVoiceAssistant={() => setIsVoiceOpen(true)}
-                  />
+                  store.profile.easy_mode ? (
+                    <UltraEasyModeView
+                      store={store}
+                      onOpenVoice={() => setIsVoiceOpen(true)}
+                      onOpenSos={handleOpenSos}
+                      onNavigate={handleNavigate}
+                    />
+                  ) : (
+                    <SeniorHome
+                      store={store}
+                      onNavigate={handleNavigate}
+                      onOpenSos={handleOpenSos}
+                      onOpenVoiceAssistant={() => setIsVoiceOpen(true)}
+                    />
+                  )
                 ) : (
                   <CaregiverDashboard store={store} onNavigate={handleNavigate} />
                 )
@@ -582,6 +597,9 @@ export function MemoryBondApp() {
           onClose={() => setIsNotificationsOpen(false)}
           store={store}
         />
+
+        {/* Lag-Proof 30-Min Advance / Due / Overdue Medicine Alert Modal */}
+        <MedicineAlertBanner store={store} />
 
         {/* Interactive Memory Story Modal */}
         <MemoryStoryModal

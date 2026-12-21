@@ -6,7 +6,135 @@ import { languageEngine, SUPPORTED_LANGUAGES } from "./languageEngine";
 import { checkRateLimit, extractClientIdentifier, RATE_LIMIT_PRESETS } from "./serverRateLimiter";
 import { sanitizeText } from "./sanitizer";
 
-const GATEWAY = "https://ai.gateway.lovable.dev/v1";
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1";
+const GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
+const OPENAI_BASE = "https://api.openai.com/v1";
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+
+type AIProviderId = "lovable_gateway" | "gemini_direct" | "openai" | "groq";
+type AIErrorCode =
+  | "missing_key"
+  | "invalid_key_format"
+  | "unauthorized"
+  | "credits_exhausted"
+  | "rate_limited"
+  | "model_unavailable"
+  | "gateway_error"
+  | "network_error";
+
+interface ResolvedAIProvider {
+  provider: AIProviderId;
+  baseUrl: string;
+  apiKey: string;
+  models: string[];
+  label: string;
+}
+
+function resolveAIProvider(): { config?: ResolvedAIProvider; error?: AIErrorCode; diagnostic?: string } {
+  const lovableKey = (process.env["LOVABLE_API_KEY"] || "").trim();
+  const geminiKey = (process.env["GEMINI_API_KEY"] || process.env["GOOGLE_API_KEY"] || "").trim();
+  const openaiKey = (process.env["OPENAI_API_KEY"] || "").trim();
+  const groqKey = (process.env["GROQ_API_KEY"] || "").trim();
+
+  if (lovableKey) {
+    if (!lovableKey.startsWith("sk_")) {
+      // Fall back to another valid provider if available, otherwise return exact diagnostic
+      const hint = lovableKey.startsWith("AIza")
+        ? "LOVABLE_API_KEY appears to be a Google Gemini key ('AIza...'). Put it in GEMINI_API_KEY or use a Lovable Gateway key starting with 'sk_'."
+        : "LOVABLE_API_KEY has an invalid format — Lovable AI Gateway keys must start with 'sk_'.";
+      if (geminiKey) {
+        return {
+          config: {
+            provider: "gemini_direct",
+            baseUrl: GEMINI_OPENAI_BASE,
+            apiKey: geminiKey,
+            models: ["gemini-2.5-flash", "gemini-2.0-flash"],
+            label: "Google Gemini API",
+          },
+        };
+      }
+      return { error: "invalid_key_format", diagnostic: hint };
+    }
+    return {
+      config: {
+        provider: "lovable_gateway",
+        baseUrl: LOVABLE_GATEWAY,
+        apiKey: lovableKey,
+        models: ["google/gemini-3.8-flash", "google/gemini-2.5-flash", "google/gemini-3-flash-preview"],
+        label: "Lovable AI Gateway",
+      },
+    };
+  }
+
+  if (geminiKey) {
+    return {
+      config: {
+        provider: "gemini_direct",
+        baseUrl: GEMINI_OPENAI_BASE,
+        apiKey: geminiKey,
+        models: ["gemini-2.5-flash", "gemini-2.0-flash"],
+        label: "Google Gemini API",
+      },
+    };
+  }
+
+  if (openaiKey) {
+    return {
+      config: {
+        provider: "openai",
+        baseUrl: OPENAI_BASE,
+        apiKey: openaiKey,
+        models: ["gpt-4o-mini"],
+        label: "OpenAI API",
+      },
+    };
+  }
+
+  if (groqKey) {
+    return {
+      config: {
+        provider: "groq",
+        baseUrl: GROQ_BASE,
+        apiKey: groqKey,
+        models: ["llama-3.3-70b-versatile"],
+        label: "Groq API",
+      },
+    };
+  }
+
+  return {
+    error: "missing_key",
+    diagnostic:
+      "No AI API key configured on server. Add LOVABLE_API_KEY (starts with 'sk_') or GEMINI_API_KEY (starts with 'AIza') in .env / .dev.vars or hosting secrets.",
+  };
+}
+
+async function fetchWithRetry(url: string, init: RequestInit, retries = 1): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch(url, { ...init, signal: controller.signal });
+        if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+          continue;
+        }
+        return res;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        continue;
+      }
+    }
+  }
+  throw lastError;
+}
 
 const VoiceAssistantInput = z.object({
   query: z
@@ -24,7 +152,7 @@ const VoiceAssistantInput = z.object({
           .transform((val) => sanitizeText(val, 1500)),
       })
     )
-    .max(10, "Conversation history capped at 10 turns")
+    .max(20, "Conversation history capped at 20 turns")
     .optional()
     .default([]),
   context: z
@@ -33,9 +161,15 @@ const VoiceAssistantInput = z.object({
       userAge: z.string().max(20).optional(),
       userRegion: z.string().max(80).optional(),
       medicinesCount: z.number().max(100).optional(),
-      pendingMeds: z.string().max(200).optional(),
-      routinesCompleted: z.string().max(200).optional(),
-      nextAppointment: z.string().max(200).optional(),
+      pendingMeds: z.string().max(400).optional(),
+      routinesCompleted: z.string().max(400).optional(),
+      nextAppointment: z.string().max(300).optional(),
+      remindersSummary: z.string().max(700).optional(),
+      nextTaskSummary: z.string().max(400).optional(),
+      hydrationSummary: z.string().max(120).optional(),
+      moodSummary: z.string().max(120).optional(),
+      familySummary: z.string().max(350).optional(),
+      gamesSummary: z.string().max(250).optional(),
     })
     .optional(),
   preferredLocale: z.string().max(20).optional(),
@@ -53,6 +187,10 @@ export interface VoiceAssistantResponse {
     | "open_games"
     | "call_family"
     | "open_sos";
+  source?: "ai_live" | "local_fallback";
+  provider?: AIProviderId;
+  aiError?: AIErrorCode;
+  diagnosticMessage?: string;
 }
 
 /**
@@ -71,28 +209,35 @@ export const askVoiceAssistant = createServerFn({ method: "POST" })
       request = getRequest();
     } catch {}
 
-    const clientId = extractClientIdentifier(request);
-    const rateCheck = checkRateLimit("voice_assistant", clientId, RATE_LIMIT_PRESETS.VOICE_ASSISTANT);
-    if (!rateCheck.allowed) {
-      console.warn(`[RateLimit] AI voice assistant limit reached for ${clientId}. Retry after ${rateCheck.retryAfterSeconds}s`);
-      return {
-        reply: "You are speaking very quickly! Please pause for a moment before your next question. / કૃપા કરીને થોડી ક્ષણો રાહ જુઓ.",
-        detectedLocale: data.preferredLocale || "en-IN",
-        languageName: "Rate Limited",
-        suggestedAction: "none",
-      };
-    }
-
-    const key = process.env["LOVABLE_API_KEY"];
     const { query, history = [], context = {}, preferredLocale = "en-IN" } = data;
-
     const detectedLocale = languageEngine.detectLanguage(query, preferredLocale);
     const targetLang = SUPPORTED_LANGUAGES.find((l) => l.locale === detectedLocale) || SUPPORTED_LANGUAGES[0]!;
 
-    // Fallback if API key is not present or offline
-    if (!key) {
-      return getLocalOfflineFallback(query, history, detectedLocale, context);
+    const clientId = extractClientIdentifier(request);
+    const rateCheck = checkRateLimit("voice_assistant", clientId, RATE_LIMIT_PRESETS.VOICE_ASSISTANT);
+    if (!rateCheck.allowed) {
+      console.warn(`[RateLimit] AI voice assistant limit reached for ${clientId}. Falling back locally. Retry after ${rateCheck.retryAfterSeconds}s`);
+      const fallback = getLocalOfflineFallback(query, history, detectedLocale, context);
+      return {
+        ...fallback,
+        source: "local_fallback",
+        aiError: "rate_limited",
+        diagnosticMessage: `Rate limit reached (${RATE_LIMIT_PRESETS.VOICE_ASSISTANT.maxRequests}/min). Answered instantly with local App Agent.`,
+      };
     }
+
+    const resolved = resolveAIProvider();
+    if (!resolved.config) {
+      console.warn(`[VoiceAssistant] Using local fallback (${resolved.error}): ${resolved.diagnostic}`);
+      const fallback = getLocalOfflineFallback(query, history, detectedLocale, context);
+      return {
+        ...fallback,
+        source: "local_fallback",
+        aiError: resolved.error,
+        diagnosticMessage: resolved.diagnostic,
+      };
+    }
+    const aiConfig = resolved.config;
 
 
 
@@ -139,12 +284,36 @@ CRITICAL INSTRUCTION 6: NEVER USE GENERIC REMINDER FALLBACKS
 - If the user asks a general question (such as math, science, translation, capitals, riddles, or greetings), NEVER say "I am only for reminders" or give a reminder-related answer.
 - Answer the user's specific question directly, warmly, and concisely.
 
-CURRENT USER CONTEXT:
+CRITICAL INSTRUCTION 7: COMPLETE ANSWERS & APP LESSON (MEMORY BOND EXPERT)
+- ALWAYS finish every sentence completely. Never stop mid-sentence or cut an answer short.
+- Keep replies warm, clear, natural, and concise (2 to 4 complete sentences).
+- You are an expert guide inside the Memory Bond app and know every module:
+  * Home (today's memory activity, next medicine, hydration tracker, mood check-in, quick access)
+  * Reminders (create, view today's/next reminder, mark done, delete)
+  * Medicines (daily doses, stock levels, refill warnings, mark taken)
+  * Daily Routine & Memory Garden (scheduled activities that bloom the garden when completed)
+  * Appointments (doctor/hospital visits)
+  * Cognitive Memory Games (12 calm senior-friendly games: Pattern Match, Card Match, Object Recall, Sequence Memory, Routine Recall, Family Photo Memory, Voice Quiz, Find Difference, Word Memory, Match Object, NER Cultural Memory, Real Memory Recall)
+  * Cultural Hub (Pan-India + all 8 North Eastern Region states with documentary photography & audio)
+  * Family Tree, Memory Cues & Memory Journal (family contacts, photos, voice memories)
+  * NER Road Help & Safety Map (accessible routes & assistance)
+  * Emergency SOS (hold 3 seconds to alert family contacts)
+  * Settings (language, font size, high contrast, reduced motion)
+- When asked "What is my next task?", "Agla kaam kya hai?", "What reminders do I have?", or "What is in this app?", answer directly using the exact live user context below!
+
+CURRENT LIVE USER CONTEXT:
 - Name: ${context.userName || "Senior"}
+- Age: ${context.userAge || "Not specified"}
 - Region: ${context.userRegion || "India"}
+- Next Task: ${context.nextTaskSummary || "Check Today's Routine and Reminders"}
+- Reminders: ${context.remindersSummary || "None pending right now"}
 - Medicines: ${context.pendingMeds || "None pending"}
 - Daily Routine: ${context.routinesCompleted || "Normal schedule"}
-- Next Appointment: ${context.nextAppointment || "None today"}
+- Hydration: ${context.hydrationSummary || "Not logged yet"}
+- Mood Today: ${context.moodSummary || "Not logged yet"}
+- Next Appointment: ${context.nextAppointment || "None scheduled"}
+- Family Contacts: ${context.familySummary || "Available in Family Tree"}
+- Memory Games: ${context.gamesSummary || "12 senior-friendly cognitive games available"}
 
 OUTPUT FORMAT:
 Reply ONLY with a raw JSON object with no markdown fences, no formatting, matching this exact schema:
@@ -172,34 +341,84 @@ Reply ONLY with a raw JSON object with no markdown fences, no formatting, matchi
     }
     messages.push({ role: "user", content: query.trim() });
 
-    try {
-      const response = await fetch(`${GATEWAY}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Lovable-API-Key": key,
-        },
-        body: JSON.stringify({
-          model: "google/gemini-3.8-flash",
-          messages,
-          temperature: 0.3,
-          max_tokens: 350,
-        }),
-      });
+    let lastErrorCode: AIErrorCode = "gateway_error";
+    let lastDiagnostic = "AI gateway returned an error.";
 
-      if (!response.ok) {
+    try {
+      let json: { choices?: Array<{ message?: { content?: string } }> } | null = null;
+
+      for (const modelId of aiConfig.models) {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aiConfig.apiKey}`,
+        };
+
+        const response = await fetchWithRetry(`${aiConfig.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: modelId,
+            messages,
+            temperature: 0.3,
+            max_tokens: 1024,
+          }),
+        });
+
+        if (response.ok) {
+          const payload = (await response.json()) as {
+            choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+          };
+          if (payload.choices?.[0]?.finish_reason === "length") {
+            console.warn(`[VoiceAssistant] ${aiConfig.label} (${modelId}) hit max_tokens limit.`);
+          }
+          json = payload;
+          break;
+        }
+
         const errorText = await response.text().catch(() => "");
-        console.warn(`Gateway AI error (${response.status}):`, errorText);
-        return getLocalOfflineFallback(query, history, preferredLocale, context);
+        console.warn(`[VoiceAssistant] ${aiConfig.label} (${modelId}) HTTP ${response.status}:`, errorText.slice(0, 300));
+
+        if (response.status === 401 || response.status === 403) {
+          lastErrorCode = "unauthorized";
+          lastDiagnostic = `${aiConfig.label} rejected the API key (HTTP ${response.status}). Check that the key is valid and active.`;
+          break;
+        }
+        if (response.status === 402) {
+          lastErrorCode = "credits_exhausted";
+          lastDiagnostic = `${aiConfig.label} returned HTTP 402 (credits/quota exhausted). Add credits or configure GEMINI_API_KEY.`;
+          break;
+        }
+        if (response.status === 429) {
+          lastErrorCode = "rate_limited";
+          lastDiagnostic = `${aiConfig.label} rate limit reached (HTTP 429). Please retry shortly.`;
+          break;
+        }
+        if (response.status === 400 || response.status === 404) {
+          lastErrorCode = "model_unavailable";
+          lastDiagnostic = `Model '${modelId}' unavailable on ${aiConfig.label} (HTTP ${response.status}).`;
+          continue;
+        }
+        lastErrorCode = "gateway_error";
+        lastDiagnostic = `${aiConfig.label} error (HTTP ${response.status}).`;
       }
 
-      const json = await response.json();
+      if (!json) {
+        const fallback = getLocalOfflineFallback(query, history, detectedLocale, context);
+        return {
+          ...fallback,
+          source: "local_fallback",
+          provider: aiConfig.provider,
+          aiError: lastErrorCode,
+          diagnosticMessage: lastDiagnostic,
+        };
+      }
+
       const rawContent = json.choices?.[0]?.message?.content ?? "";
 
-      // Clean and parse JSON safely
+      // Clean and parse JSON safely without shadowing detectedLocale
       let parsedReply = "";
-      let detectedLocale = preferredLocale;
-      let languageName = "Auto";
+      let replyLocale = detectedLocale;
+      let languageName = targetLang.name;
       let suggestedAction: VoiceAssistantResponse["suggestedAction"] = "none";
 
       try {
@@ -213,24 +432,45 @@ Reply ONLY with a raw JSON object with no markdown fences, no formatting, matchi
         if (start >= 0 && end > start) {
           const parsed = JSON.parse(cleaned.substring(start, end + 1));
           parsedReply = parsed.reply || "";
-          if (parsed.detectedLocale) detectedLocale = parsed.detectedLocale;
+          if (parsed.detectedLocale) replyLocale = parsed.detectedLocale;
           if (parsed.languageName) languageName = parsed.languageName;
           if (parsed.suggestedAction) suggestedAction = parsed.suggestedAction;
         }
-      } catch {}
+      } catch {
+        // Fallback to rawContent if LLM did not return strict JSON
+      }
 
-      // Always pass the reply (or rawContent fallback) through cleanAIResponse (Requirement 2 & 17)
       const finalReply = cleanAIResponse(parsedReply || rawContent);
+      if (!finalReply) {
+        const fallback = getLocalOfflineFallback(query, history, detectedLocale, context);
+        return {
+          ...fallback,
+          source: "local_fallback",
+          provider: aiConfig.provider,
+          aiError: "gateway_error",
+          diagnosticMessage: `${aiConfig.label} returned an empty response.`,
+        };
+      }
 
       return {
         reply: finalReply,
-        detectedLocale,
+        detectedLocale: replyLocale,
         languageName,
         suggestedAction,
+        source: "ai_live",
+        provider: aiConfig.provider,
       };
     } catch (err) {
-      console.error("AI Voice Assistant Gateway error:", err);
-      return getLocalOfflineFallback(query, history, preferredLocale, context);
+      const msg = err instanceof Error ? err.message : "Network request failed";
+      console.error("[VoiceAssistant] Gateway network error:", msg);
+      const fallback = getLocalOfflineFallback(query, history, detectedLocale, context);
+      return {
+        ...fallback,
+        source: "local_fallback",
+        provider: aiConfig.provider,
+        aiError: "network_error",
+        diagnosticMessage: `Could not reach ${aiConfig.label}: ${msg}`,
+      };
     }
   });
 
@@ -308,8 +548,16 @@ export function getLocalOfflineFallback(
       };
     }
     if (wasMedicine) {
+      const savedMeds =
+        typeof context.pendingMeds === "string" &&
+        context.pendingMeds.trim() &&
+        !/^(none pending|none scheduled)$/i.test(context.pendingMeds.trim())
+          ? context.pendingMeds.trim()
+          : "";
       return {
-        reply: "आपकी दवा के बारे में: सुबह 8:30 बजे आपको ब्लड प्रेशर की गोली लेनी है। इसे नाश्ते के बाद गुनगुने पानी के साथ लें।",
+        reply: savedMeds
+          ? `आपकी सहेजी गई दवाइयाँ: ${savedMeds}। कृपया अपनी Medicines स्क्रीन या डॉक्टर के निर्देश के अनुसार समय पर लें।`
+          : "अभी आपकी सूची में कोई दवा दर्ज नहीं है। कृपया Medicines स्क्रीन देखें या अपने देखभालकर्ता से पूछें।",
         detectedLocale: "hi-IN",
         languageName: "Hindi",
         suggestedAction: "take_medicine",
@@ -346,8 +594,16 @@ export function getLocalOfflineFallback(
       };
     }
     if (wasMedicine) {
+      const savedMeds =
+        typeof context.pendingMeds === "string" &&
+        context.pendingMeds.trim() &&
+        !/^(none pending|none scheduled)$/i.test(context.pendingMeds.trim())
+          ? context.pendingMeds.trim()
+          : "";
       return {
-        reply: "તમારી દવા વિશે: સવારે 8:30 વાગ્યે તમારે બ્લડ પ્રેશરની ગોળી લેવાની છે. નાસ્તા પછી હુંફાળા પાણી સાથે દવા લઈ લો.",
+        reply: savedMeds
+          ? `તમારી નોંધેલી દવાઓ: ${savedMeds}. કૃપા કરીને Medicines સ્ક્રીન અથવા ડૉક્ટરની સલાહ મુજબ સમયસર લો.`
+          : "હાલમાં તમારી યાદીમાં કોઈ દવા નોંધાયેલી નથી. કૃપા કરીને Medicines સ્ક્રીન જુઓ અથવા તમારા સંભાળ રાખનારને પૂછો.",
         detectedLocale: "gu-IN",
         languageName: "Gujarati",
         suggestedAction: "take_medicine",
@@ -383,8 +639,16 @@ export function getLocalOfflineFallback(
       };
     }
     if (wasMedicine) {
+      const savedMeds =
+        typeof context.pendingMeds === "string" &&
+        context.pendingMeds.trim() &&
+        !/^(none pending|none scheduled)$/i.test(context.pendingMeds.trim())
+          ? context.pendingMeds.trim()
+          : "";
       return {
-        reply: "In English: Your morning blood pressure medicine is scheduled at 8:30 AM. Please take it with lukewarm water after your meal.",
+        reply: savedMeds
+          ? `Your saved medicines: ${savedMeds}. Please follow your Medicines screen or doctor's guidance.`
+          : "No medicines are currently listed in your schedule. Please check the Medicines screen or ask your caregiver.",
         detectedLocale: "en-IN",
         languageName: "English",
         suggestedAction: "take_medicine",
@@ -549,6 +813,45 @@ export function getLocalOfflineFallback(
     };
   }
 
+  // Check live next task / reminders queries first in fallback
+  const isFallbackNextTask =
+    /\b(next task|agla kaam|kya karna hai next|what should i do next|upcoming task|today's plan|aaj ka plan|aaj kya baki)\b/i.test(q) ||
+    q.includes("अगला काम") ||
+    q.includes("આગલું કામ");
+  if (isFallbackNextTask && typeof context.nextTaskSummary === "string" && context.nextTaskSummary.trim()) {
+    const taskText = context.nextTaskSummary.trim();
+    return {
+      reply:
+        langCode === "hi"
+          ? `आपका अगला काम: ${taskText}`
+          : langCode === "gu"
+          ? `તમારું આગલું કામ: ${taskText}`
+          : `Your next task is: ${taskText}`,
+      detectedLocale,
+      languageName: langConfig.name,
+      suggestedAction: "view_routine",
+    };
+  }
+
+  const isFallbackReminder =
+    /\b(my reminders|today reminders|aaj ke reminder|next reminder|agla reminder|reminders)\b/i.test(q) ||
+    q.includes("रिमाइंडर") ||
+    q.includes("રિમાઇન્ડર");
+  if (isFallbackReminder && typeof context.remindersSummary === "string" && context.remindersSummary.trim()) {
+    const remText = context.remindersSummary.trim();
+    return {
+      reply:
+        langCode === "hi"
+          ? `आपके रिमाइंडर: ${remText}`
+          : langCode === "gu"
+          ? `તમારા રિમાઇન્ડર: ${remText}`
+          : `Your reminders: ${remText}`,
+      detectedLocale,
+      languageName: langConfig.name,
+      suggestedAction: "view_routine",
+    };
+  }
+
   // =========================================================================
   // 4. ROUTINE QUERIES: "What should I do today?", "આજે મારે શું કરવાનું છે?"
   // =========================================================================
@@ -627,20 +930,41 @@ export function getLocalOfflineFallback(
     q.includes("ଔଷଧ");
 
   if (isMedQuery) {
-    const medReplies: Record<string, string> = {
-      gu: "તમારી બ્લડ પ્રેશરની દવા સવારે 8:30 વાગ્યે લેવાની છે. નાસ્તા પછી હુંફાળા પાણી સાથે દવા લઈ લો.",
-      hi: "आपकी सुबह 8:30 बजे की ब्लड प्रेशर की दवा निर्धारित है। इसे नाश्ते के बाद गुनगुने पानी के साथ लें।",
-      en: "Your blood pressure medicine is scheduled at 8:30 AM. Please take it with lukewarm water after your meal.",
-      bn: "আপনার রক্তচাপের ওষুধ সকাল ৮:৩০ টায় নির্ধারিত। অনুগ্রহ করে প্রাতরাশের পর হালকা গরম জল দিয়ে ওষুধটি গ্রহণ করুন।",
-      as: "আপোনাৰ ৰক্তচাপৰ ঔষধ পুৱা ৮:৩০ বজাত খাব লাগে। পুৱাৰ আহাৰৰ পিছত কুহুমীয়া পানীৰে ঔষধ খাওক।",
-      mr: "आपले रक्तदाबाचे औषध सकाळी 8:30 वाजता घ्यायचे आहे. न्याहारीनंतर कोमट पाण्यासोबत औषध घ्या.",
-      ta: "உங்கள் ரத்த அழுத்த மருந்து காலை 8:30 மணிக்கு திட்டமிடப்பட்டுள்ளது. காலை உணவுக்குப் பிறகு வெதுவெதுப்பான நீருடன் எடுத்துக்கொள்ளுங்கள்.",
-      te: "మీ రక్తపోటు మందు ఉదయం 8:30 గంటలకు తీసుకోవాలి. అల్పాహారం తర్వాత గోరువెచ్చని నీటితో తీసుకోండి.",
-      kn: "ನಿಮ್ಮ ರಕ್ತದೊತ್ತಡದ ಔಷಧಿಯು ಬೆಳಿಗ್ಗೆ 8:30 ಕ್ಕೆ ನಿಗದಿಯಾಗಿದೆ. ಉಪಹಾರದ ನಂತರ ಬೆಚ್ಚಗಿನ ನೀರಿನೊಂದಿಗೆ ತೆಗೆದುಕೊಳ್ಳಿ.",
-      ml: "നിങ്ങളുടെ രക്തസമ്മർദ്ദത്തിനുള്ള മരുന്ന് രാവിലെ 8:30-നാണ്. പ്രഭാതഭക്ഷണത്തിന് ശേഷം ചെറുചൂടുവെള്ളത്തിൽ കഴിക്കുക.",
-      pa: "ਤੁਹਾਡੀ ਬਲੱਡ ਪ੍ਰੈਸ਼ਰ ਦੀ ਦਵਾਈ ਸਵੇਰੇ 8:30 ਵਜੇ ਨਿਰਧਾਰਤ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਨਾਸ਼ਤੇ ਤੋਂ ਬਾਅਦ ਗਰਮ ਪਾਣੀ ਨਾਲ ਲਵੋ।",
-      or: "ଆପଣଙ୍କ ରକ୍ତଚାପ ଔଷଧ ସକାଳ ୮:୩୦ ରେ ନେବାର ଅଛି। ଜଳଖିଆ ପରେ ଉଷୁମ ପାଣି ସହ ଏହାକୁ ନିଅନ୍ତୁ।",
-    };
+    const savedMeds =
+      typeof context.pendingMeds === "string" &&
+      context.pendingMeds.trim() &&
+      !/^(none pending|none scheduled)$/i.test(context.pendingMeds.trim())
+        ? context.pendingMeds.trim()
+        : "";
+    const medReplies: Record<string, string> = savedMeds
+      ? {
+          gu: `તમારી નોંધેલી દવાઓ: ${savedMeds}. કૃપા કરીને Medicines સ્ક્રીન અથવા ડૉક્ટરની સલાહ મુજબ લો.`,
+          hi: `आपकी सहेजी गई दवाइयाँ: ${savedMeds}। कृपया Medicines स्क्रीन या डॉक्टर के निर्देश के अनुसार लें।`,
+          en: `Your saved medicines: ${savedMeds}. Please follow your Medicines screen or doctor's instructions.`,
+          bn: `আপনার সংরক্ষিত ওষুধ: ${savedMeds}। অনুগ্রহ করে Medicines স্ক্রিন বা ডাক্তারের নির্দেশ মেনে চলুন।`,
+          as: `আপোনাৰ সংৰক্ষিত ঔষধ: ${savedMeds}। অনুগ্ৰহ কৰি Medicines স্ক্ৰীন বা চিকিৎসকৰ পৰামৰ্শ অনুসৰি লওক।`,
+          mr: `आपली जतन केलेली औषधे: ${savedMeds}. कृपया Medicines स्क्रीन किंवा डॉक्टरांच्या सल्ल्यानुसार घ्या.`,
+          ta: `சேமிக்கப்பட்ட மருந்துகள்: ${savedMeds}. மருத்துவரின் அறிவுரையின்படி எடுத்துக்கொள்ளவும்.`,
+          te: `మీ సేవ్ చేసిన మందులు: ${savedMeds}. దయచేసి డాక్టర్ సూచనల మేరకు తీసుకోండి.`,
+          kn: `ನಿಮ್ಮ ಉಳಿಸಿದ ಔಷಧಿಗಳು: ${savedMeds}. ವೈದ್ಯರ ಸಲಹೆಯಂತೆ ತೆಗೆದುಕೊಳ್ಳಿ.`,
+          ml: `നിങ്ങളുടെ മരുന്നുകൾ: ${savedMeds}. ഡോക്ടറുടെ നിർദ്ദേശപ്രകാരം കഴിക്കുക.`,
+          pa: `ਤੁਹਾਡੀਆਂ ਦਵਾਈਆਂ: ${savedMeds}। ਕਿਰਪਾ ਕਰਕੇ ਡਾਕਟਰ ਦੀ ਸਲਾਹ ਅਨੁਸਾਰ ਲਵੋ।`,
+          or: `ଆପଣଙ୍କ ସଞ୍ଚିତ ଔଷଧ: ${savedMeds}। ଦୟାକରି ଡାକ୍ତରଙ୍କ ପରାମର୍ଶ ଅନୁସାରେ ନିଅନ୍ତୁ।`,
+        }
+      : {
+          gu: "હાલમાં તમારી યાદીમાં કોઈ દવા નોંધાયેલી નથી. કૃપા કરીને Medicines સ્ક્રીન જુઓ અથવા તમારા સંભાળ રાખનારને પૂછો.",
+          hi: "अभी आपकी सूची में कोई दवा दर्ज नहीं है। कृपया Medicines स्क्रीन देखें या अपने देखभालकर्ता से पूछें।",
+          en: "No medicines are currently listed in your schedule. Please check the Medicines screen or ask your caregiver.",
+          bn: "এই মুহূর্তে আপনার তালিকায় কোনো ওষুধ নেই। অনুগ্রহ করে Medicines স্ক্রিন দেখুন বা আপনার যত্নকারীর সাথে যোগাযোগ করুন।",
+          as: "বৰ্তমান আপোনাৰ তালিকাত কোনো ঔষধ নাই। অনুগ্ৰহ কৰি Medicines স্ক্ৰীন চাওক।",
+          mr: "सध्या आपल्या यादीत कोणतेही औषध नोंदवलेले नाही. कृपया Medicines स्क्रीन पहा.",
+          ta: "தற்போது உங்கள் பட்டியலில் மருந்துகள் எதுவும் இல்லை. Medicines திரையைப் பார்க்கவும்.",
+          te: "ప్రస్తుతం మీ జాబితాలో మందులు ఏవీ నమోదు కాలేదు. దయచేసి Medicines స్క్రీన్ చూడండి.",
+          kn: "ಪ್ರಸ್ತುತ ನಿಮ್ಮ ಪಟ್ಟಿಯಲ್ಲಿ ಯಾವುದೇ ಔಷಧಿಗಳು ಇಲ್ಲ. ದಯವಿಟ್ಟು Medicines ಪರದೆಯನ್ನು ನೋಡಿ.",
+          ml: "ഇപ്പോൾ നിങ്ങളുടെ പട്ടികയിൽ മരുന്നുകളൊന്നുമില്ല. Medicines സ്ക്രീൻ പരിശോധിക്കുക.",
+          pa: "ਇਸ ਵੇਲੇ ਤੁਹਾਡੀ ਸੂਚੀ ਵਿੱਚ ਕੋਈ ਦਵਾਈ ਨਹੀਂ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ Medicines ਸਕ੍ਰੀਨ ਵੇਖੋ।",
+          or: "ବର୍ତ୍ତମାନ ଆପଣଙ୍କ ତାଲିକାରେ କୌଣସି ଔଷଧ ନାହିଁ। ଦୟାକରି Medicines ସ୍କ୍ରିନ ଦେଖନ୍ତୁ।",
+        };
     return {
       reply: medReplies[langCode] || medReplies["en"]!,
       detectedLocale,
@@ -779,9 +1103,9 @@ export function getLocalOfflineFallback(
   // =========================================================================
   // 9. MATH QUESTIONS (e.g. 5 + 3, 10 * 2)
   // =========================================================================
-  if (/\b\d+\s*[\+\-\*\/]\s*\d+\b/.test(q)) {
+  if (/\b\d+\s*[+\-*/]\s*\d+\b/.test(q)) {
     try {
-      const match = q.match(/(\d+)\s*([\+\-\*\/])\s*(\d+)/);
+      const match = q.match(/(\d+)\s*([+\-*/])\s*(\d+)/);
       if (match) {
         const a = parseInt(match[1], 10);
         const op = match[2];

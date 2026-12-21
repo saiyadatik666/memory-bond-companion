@@ -17,6 +17,8 @@ import {
   Camera,
   Eye,
   X,
+  Volume2,
+  Bell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +29,8 @@ import { useI18n } from "@/lib/i18n";
 import { speakText } from "@/lib/voiceParser";
 import { motion } from "motion/react";
 import { useAppReducedMotion } from "@/lib/motionTokens";
+import { MedicinePhotoFlowModal, PillVisualBadge } from "./MedicinePhotoFlowModal";
+import { dispatchMedicineAlertEvent } from "@/lib/notificationService";
 
 export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
   const { t, speechLocale } = useI18n();
@@ -37,10 +41,10 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
   const [refillNote, setRefillNote] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"prescriptions" | "history">("prescriptions");
 
-  // Photo Confirmation State (Requirement 17)
+  // Photo Confirmation State (Mandatory Wrapper Photo Flow)
   const [photoModalMed, setPhotoModalMed] = useState<Medicine | null>(null);
-  const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null);
   const [viewingProofUrl, setViewingProofUrl] = useState<string | null>(null);
+  const [refillSentId, setRefillSentId] = useState<string | null>(null);
 
   // New Medicine Form State
   const [name, setName] = useState<string>("");
@@ -54,6 +58,11 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
   const [instructions, setInstructions] = useState<string>("Take once daily after breakfast with water.");
   const [doctor, setDoctor] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
+  const [newMedPhotoUrl, setNewMedPhotoUrl] = useState<string | undefined>(undefined);
+  const [pillColor, setPillColor] = useState<string>("White");
+  const [pillShape, setPillShape] = useState<Medicine["pill_shape"]>("round");
+  const [quantityLabel, setQuantityLabel] = useState<string>("1 tablet after breakfast");
+  const [visualCue, setVisualCue] = useState<string>("");
 
   const handleSaveMedicine = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,6 +83,11 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
       instructions,
       doctor,
       notes,
+      photo_url: newMedPhotoUrl,
+      pill_color: pillColor,
+      pill_shape: pillShape,
+      quantity_label: quantityLabel.trim() || dosage,
+      visual_cue: visualCue.trim() || instructions,
     });
 
     setIsAddModalOpen(false);
@@ -82,6 +96,29 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
     setStock(30);
     setDailyUsage(1);
     setRefillThreshold(6);
+    setNewMedPhotoUrl(undefined);
+    setPillColor("White");
+    setPillShape("round");
+    setQuantityLabel("1 tablet after breakfast");
+    setVisualCue("");
+  };
+
+  const handleUploadCardPhoto = (medId: string, file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        store.updateMedicine(medId, { photo_url: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSpeakMedicineCard = (med: Medicine) => {
+    speakText(
+      `${med.name}. ${med.pill_color || ""} ${med.pill_shape || med.unit}. Quantity: ${med.quantity_label || med.dosage}. Time: ${med.times.join(", ")}. ${med.visual_cue || med.instructions || ""}`,
+      speechLocale || "en-IN",
+    );
   };
 
   const handleExecuteRefill = () => {
@@ -104,16 +141,6 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
     } else if (status === "missed") {
       speakText(`${medName} marked as missed. Caregiver has been informed.`, speechLocale);
     }
-  };
-
-  const handleConfirmDoseWithPhoto = () => {
-    if (!photoModalMed) return;
-    const photoToSave =
-      capturedPhotoUrl ||
-      "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=300&auto=format&fit=crop&q=80";
-    handleMarkDose(photoModalMed.id, photoModalMed.name, "taken", photoToSave);
-    setPhotoModalMed(null);
-    setCapturedPhotoUrl(null);
   };
 
   // Medicines needing refill: stock <= threshold or days remaining <= 3
@@ -231,6 +258,50 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                   isLow ? "border-amber-400/60 bg-amber-50/20" : "border-border hover:border-primary/50"
                 }`}
               >
+                {/* Caregiver Reference Photo & Pill Shape Cue ABOVE Medicine Name */}
+                <div className="rounded-2xl border border-[#E2EAF5] bg-[#F4F8FD] p-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {med.photo_url ? (
+                      <img
+                        src={med.photo_url}
+                        alt={`Reference photo of ${med.name}`}
+                        className="w-20 h-16 rounded-xl object-cover border border-white shadow-xs shrink-0"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl bg-white border border-[#E2EAF5] flex items-center justify-center shrink-0">
+                        <PillVisualBadge color={med.pill_color} shape={med.pill_shape} size="md" />
+                      </div>
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-black text-[#0F243E] truncate">
+                        {med.pill_color || "Standard"} {med.pill_shape || med.unit}
+                      </div>
+                      <div className="text-[11px] font-bold text-[#0369A1] truncate">
+                        Qty: {med.quantity_label || med.dosage}
+                      </div>
+                      <label className="inline-flex items-center gap-1 text-[11px] font-black text-[#1E6FD9] hover:underline cursor-pointer">
+                        <Camera className="h-3 w-3" />
+                        {med.photo_url ? "Change Photo" : "Add Photo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => handleUploadCardPhoto(med.id, e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSpeakMedicineCard(med)}
+                    aria-label={`Read details for ${med.name}`}
+                    className="h-10 px-3 rounded-xl bg-white border border-[#BAE6FD] text-[#0369A1] text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0 hover:bg-[#E0F2FE]"
+                  >
+                    <Volume2 className="h-4 w-4" /> Listen
+                  </button>
+                </div>
+
                 {/* Header with Visual Status State (✓ Taken / ○ Upcoming / ⚠ Low Stock) */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1.5">
@@ -294,33 +365,17 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                   </div>
                 )}
 
-                {/* Action Buttons: TAKEN, MISSED, SKIPPED */}
+                {/* Action Buttons: MANDATORY PHOTO CONFIRM TO MARK TAKEN */}
                 <div className="pt-3 border-t border-border/80 space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    {/* 1. TAKEN (Regular) */}
-                    <Button
-                      size="sm"
-                      onClick={() => handleMarkDose(med.id, med.name, "taken")}
-                      disabled={med.stock <= 0}
-                      className="bg-success hover:bg-success/90 text-white font-bold rounded-xl gap-1 h-10 text-xs shadow-xs cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-4 w-4" /> {t("markTaken") || "I Took It"}
-                    </Button>
-
-                    {/* 1B. PHOTO CONFIRMATION (Requirement 17) */}
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setCapturedPhotoUrl(null);
-                        setPhotoModalMed(med);
-                      }}
-                      disabled={med.stock <= 0}
-                      variant="outline"
-                      className="border-primary/50 text-primary hover:bg-primary/10 font-bold rounded-xl gap-1.5 h-10 text-xs cursor-pointer"
-                    >
-                      <Camera className="h-4 w-4" /> Photo Confirm
-                    </Button>
-                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => setPhotoModalMed(med)}
+                    disabled={med.stock <= 0}
+                    className="w-full bg-[#16A34A] hover:bg-[#15803D] text-white font-black rounded-2xl gap-2 h-12 text-xs sm:text-sm shadow-xs cursor-pointer"
+                  >
+                    <Camera className="h-4 w-4" />
+                    Take Medicine (Send Wrapper Photo)
+                  </Button>
 
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {/* 2. MISSED */}
@@ -344,17 +399,47 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                     </Button>
                   </div>
 
-                  {/* Refill & Delete */}
-                  <div className="flex items-center justify-between pt-1 text-xs">
+                  {/* Refill & Request Refill & Delete */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                     <button
+                      type="button"
+                      onClick={() =>
+                        dispatchMedicineAlertEvent({
+                          medicine: med,
+                          phase: "pre_30m",
+                          scheduledTime: med.times?.[0] || "14:00",
+                          minutesDelta: -30,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 font-bold text-[#0369A1] hover:underline cursor-pointer"
+                    >
+                      <Clock className="h-3.5 w-3.5" /> Test 30-Min Alert
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setRefillMedId(med.id)}
-                      className="inline-flex items-center gap-1 font-bold text-primary hover:underline"
+                      className="inline-flex items-center gap-1 font-bold text-primary hover:underline cursor-pointer"
                     >
                       <RefreshCw className="h-3.5 w-3.5" /> + Add Refill Supply
                     </button>
+                    {isLow && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          store.requestMedicineRefill(med.id);
+                          setRefillSentId(med.id);
+                          setTimeout(() => setRefillSentId(null), 3000);
+                        }}
+                        className="inline-flex items-center gap-1 font-black text-[#B45309] hover:underline cursor-pointer"
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        {refillSentId === med.id ? "Caregiver Notified!" : "Request Refill"}
+                      </button>
+                    )}
                     <button
+                      type="button"
                       onClick={() => store.deleteMedicine(med.id)}
-                      className="text-destructive hover:underline"
+                      className="text-destructive hover:underline cursor-pointer"
                     >
                       Remove
                     </button>
@@ -610,6 +695,92 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
                 />
               </div>
 
+              <div className="rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-[#F0F9FF] p-3.5 space-y-2.5">
+                <Label className="text-xs font-black text-[#0369A1]">
+                  Caregiver Reference Photo (Medicine Strip / Tablet — Recommended!)
+                </Label>
+                <div className="flex items-center gap-3">
+                  {newMedPhotoUrl ? (
+                    <img
+                      src={newMedPhotoUrl}
+                      alt="Preview"
+                      className="w-20 h-16 rounded-xl object-cover border border-white shadow-xs shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-white border border-[#D0E2FF] flex items-center justify-center shrink-0">
+                      <PillVisualBadge color={pillColor} shape={pillShape} size="md" />
+                    </div>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1E6FD9] text-white text-xs font-black cursor-pointer hover:bg-[#1D4ED8]">
+                    <Camera className="h-4 w-4" />
+                    {newMedPhotoUrl ? "Change Photo" : "Upload / Snap Photo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === "string") setNewMedPhotoUrl(reader.result);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label className="text-xs">Pill Color</Label>
+                    <select
+                      value={pillColor}
+                      onChange={(e) => setPillColor(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-[#E2EAF5] bg-white px-3 text-xs font-bold mt-1"
+                    >
+                      {["White", "Yellow", "Amber", "Blue", "Pink", "Green", "Red", "Orange", "Purple"].map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Pill Shape</Label>
+                    <select
+                      value={pillShape || "round"}
+                      onChange={(e) => setPillShape(e.target.value as Medicine["pill_shape"])}
+                      className="w-full h-10 rounded-xl border border-[#E2EAF5] bg-white px-3 text-xs font-bold mt-1"
+                    >
+                      <option value="round">Round</option>
+                      <option value="oval">Oval</option>
+                      <option value="capsule">Capsule</option>
+                      <option value="syrup">Syrup</option>
+                      <option value="drops">Drops</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs">Simple Quantity Label (Read aloud to Senior)</Label>
+                  <Input
+                    value={quantityLabel}
+                    onChange={(e) => setQuantityLabel(e.target.value)}
+                    placeholder="e.g. 1 tablet after breakfast"
+                    className="rounded-xl mt-1 bg-white text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Easy Visual Cue (Optional)</Label>
+                  <Input
+                    value={visualCue}
+                    onChange={(e) => setVisualCue(e.target.value)}
+                    placeholder="e.g. Small white round pill in blue strip"
+                    className="rounded-xl mt-1 bg-white text-xs"
+                  />
+                </div>
+              </div>
+
               <div>
                 <Label>Instructions & Food Advice</Label>
                 <Textarea
@@ -639,92 +810,13 @@ export function MedicineManagerView({ store }: { store: MemoryBondStore }) {
         </div>
       )}
 
-      {/* PHOTO CONFIRMATION MODAL (Requirement 17) */}
+      {/* MANDATORY WRAPPER PHOTO VERIFICATION MODAL */}
       {photoModalMed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-2xl space-y-5 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
-                  <Camera className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-black text-lg text-foreground">Medicine Photo Confirm</h3>
-                  <p className="text-xs text-muted-foreground">{photoModalMed.name} ({photoModalMed.dosage})</p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setPhotoModalMed(null);
-                  setCapturedPhotoUrl(null);
-                }}
-                className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Take or upload a picture of your pill strip, tablet, or glass as confirmation for your caregiver.
-            </p>
-
-            {/* Photo preview or file input */}
-            <div className="relative w-full h-48 rounded-2xl border-2 border-dashed border-primary/50 bg-secondary/30 flex flex-col items-center justify-center overflow-hidden">
-              {capturedPhotoUrl ? (
-                <img
-                  src={capturedPhotoUrl}
-                  alt="Medicine confirmation proof"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="text-center p-4 space-y-2">
-                  <Camera className="h-10 w-10 text-muted-foreground mx-auto" />
-                  <div className="text-xs font-bold text-foreground">
-                    Upload or Capture Pill Confirmation
-                  </div>
-                  <label className="inline-block px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold cursor-pointer hover:bg-primary/90 shadow-sm">
-                    Select / Snap Photo
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            setCapturedPhotoUrl(reader.result as string);
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-2.5 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setPhotoModalMed(null);
-                  setCapturedPhotoUrl(null);
-                }}
-                className="flex-1 rounded-xl font-semibold cursor-pointer"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleConfirmDoseWithPhoto}
-                className="flex-1 rounded-xl font-bold bg-success hover:bg-success/90 text-white cursor-pointer gap-1.5 shadow-md"
-              >
-                <CheckCircle2 className="h-4 w-4" /> Confirm Taken
-              </Button>
-            </div>
-          </div>
-        </div>
+        <MedicinePhotoFlowModal
+          medicine={photoModalMed}
+          store={store}
+          onClose={() => setPhotoModalMed(null)}
+        />
       )}
 
       {/* VIEW PROOF PHOTO MODAL */}

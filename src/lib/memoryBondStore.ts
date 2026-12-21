@@ -40,6 +40,12 @@ export interface Profile {
   selected_state?: string;
   interests?: string[];
   floating_bubble?: boolean;
+  home_address?: string;
+  voice_pace?: number;
+  safe_zone_enabled?: boolean;
+  safe_zone_radius_m?: number;
+  inactivity_check_hours?: number;
+  last_checkin_at?: string;
   baseline_assessment?: {
     completed_at: string;
     overall_score: number;
@@ -106,8 +112,41 @@ export interface Medicine {
   instructions: string;
   doctor: string;
   notes: string;
+  photo_url?: string;
+  pill_color?: string;
+  pill_shape?: "round" | "oval" | "capsule" | "syrup" | "drops";
+  quantity_label?: string;
+  visual_cue?: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface VoicePostcard {
+  id: string;
+  from_name: string;
+  relationship: string;
+  message_text: string;
+  audio_data_url?: string;
+  created_at: string;
+  listened?: boolean;
+}
+
+export interface ShiftHandoverNote {
+  id: string;
+  author_name: string;
+  role: string;
+  note: string;
+  created_at: string;
+}
+
+export interface CustomCulturalMemory {
+  id: string;
+  title: string;
+  location: string;
+  description: string;
+  photo_url?: string;
+  story_prompt?: string;
+  created_at: string;
 }
 
 export interface MedicineLog {
@@ -117,6 +156,9 @@ export interface MedicineLog {
   status: "taken" | "missed" | "skipped";
   taken_at: string;
   photo_url?: string;
+  caregiver_verification?: "pending" | "verified" | "flagged";
+  verified_at?: string;
+  verified_by?: string;
 }
 
 export interface MedicineRefill {
@@ -699,6 +741,10 @@ export const DEMO_MEDICINES: Medicine[] = [
     instructions: "Take once daily in the morning with a full glass of water after breakfast.",
     doctor: "Dr. Deepen Barua (Cardiologist)",
     notes: "Monitors blood pressure. Do not skip.",
+    pill_color: "White",
+    pill_shape: "round",
+    quantity_label: "1 tablet after breakfast",
+    visual_cue: "Small white round tablet with morning water",
   },
   {
     id: "med-2",
@@ -716,6 +762,10 @@ export const DEMO_MEDICINES: Medicine[] = [
     instructions: "Take 1 tablet every night before sleep. With or without food.",
     doctor: "Dr. Nilotpal Dutta (Neurologist)",
     notes: "For memory assistance. Essential daily schedule.",
+    pill_color: "Amber",
+    pill_shape: "round",
+    quantity_label: "1 tablet before sleep",
+    visual_cue: "Round amber/peach tablet at night",
   },
   {
     id: "med-3",
@@ -733,6 +783,10 @@ export const DEMO_MEDICINES: Medicine[] = [
     instructions: "Take with lunch for optimal absorption.",
     doctor: "Dr. Deepen Barua",
     notes: "General nerve health & vitality.",
+    pill_color: "Yellow",
+    pill_shape: "capsule",
+    quantity_label: "1 capsule with lunch",
+    visual_cue: "Golden-yellow oval capsule after lunch",
   },
 ];
 
@@ -913,6 +967,10 @@ export interface AppNotification {
   read: boolean;
   created_at: string;
   action_url?: string;
+  photo_url?: string;
+  medicine_id?: string;
+  scheduled_time?: string;
+  alert_phase?: "pre_30m" | "due" | "overdue" | "verify";
 }
 
 export const DEMO_NOTIFICATIONS: AppNotification[] = [
@@ -1608,6 +1666,51 @@ export function useMemoryBondStore() {
     }
   });
 
+  // Family Voice Postcards
+  const [voicePostcards, setVoicePostcards] = useState<VoicePostcard[]>(() => {
+    try {
+      const saved = localStorage.getItem(getKey("voice_postcards"));
+      if (saved) return JSON.parse(saved);
+    } catch { /* use seed */ }
+    return [
+      {
+        id: "vp-1",
+        from_name: "Priya",
+        relationship: "Daughter",
+        message_text: "Good morning Papa! Remember to take your morning tablet after breakfast with warm water. I will call you tonight at 8 PM.",
+        created_at: new Date().toISOString(),
+        listened: false,
+      },
+    ];
+  });
+
+  // Multi-Caregiver Shift Handover Notes
+  const [handoverNotes, setHandoverNotes] = useState<ShiftHandoverNote[]>(() => {
+    try {
+      const saved = localStorage.getItem(getKey("handover_notes"));
+      if (saved) return JSON.parse(saved);
+    } catch { /* use seed */ }
+    return [
+      {
+        id: "hn-1",
+        author_name: "Sunita Sharma",
+        role: "Primary Caregiver",
+        note: "Morning BP normal and breakfast completed on time. Evening balcony walk planned at 4:30 PM.",
+        created_at: new Date().toISOString(),
+      },
+    ];
+  });
+
+  // Apna Gaon / Apna Sheher Custom Cultural Memories
+  const [customCulturalMemories, setCustomCulturalMemories] = useState<CustomCulturalMemory[]>(() => {
+    try {
+      const saved = localStorage.getItem(getKey("custom_cultural_memories"));
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Sync state to LocalStorage
   useEffect(() => {
     try {
@@ -1638,10 +1741,13 @@ export function useMemoryBondStore() {
       localStorage.setItem(getKey("todays_mood"), todaysMood);
       localStorage.setItem(getKey("last_adaptive_feedback"), JSON.stringify(lastAdaptiveFeedback));
       localStorage.setItem(getKey("health_measurements"), JSON.stringify(healthMeasurements));
+      localStorage.setItem(getKey("voice_postcards"), JSON.stringify(voicePostcards));
+      localStorage.setItem(getKey("handover_notes"), JSON.stringify(handoverNotes));
+      localStorage.setItem(getKey("custom_cultural_memories"), JSON.stringify(customCulturalMemories));
     } catch (e) {
       console.warn("LocalStorage save error:", e);
     }
-  }, [profile, medicines, medicineLogs, reminders, routines, appointments, memoryCues, journal, contacts, sosEvents, gameSessions, notifications, caregiverLinks, routineCalls, socialFeed, clinicalNotes, syncQueue, reminderEscalations, auditLog, hydrationGlasses, hydrationTarget, memoryStories, assignedSeniors, alerts, todaysMood, lastAdaptiveFeedback, healthMeasurements]);
+  }, [profile, medicines, medicineLogs, reminders, routines, appointments, memoryCues, journal, contacts, sosEvents, gameSessions, notifications, caregiverLinks, routineCalls, socialFeed, clinicalNotes, syncQueue, reminderEscalations, auditLog, hydrationGlasses, hydrationTarget, memoryStories, assignedSeniors, alerts, todaysMood, lastAdaptiveFeedback, healthMeasurements, voicePostcards, handoverNotes, customCulturalMemories]);
 
   // Network online/offline listener with automatic sync flush
   useEffect(() => {
@@ -1805,14 +1911,72 @@ export function useMemoryBondStore() {
       const log: MedicineLog = {
         id: `log-${Date.now()}`,
         medicine_id: id,
-        scheduled_time: scheduledTime,
+        scheduled_time: note || scheduledTime,
         status,
         taken_at: new Date().toISOString(),
         photo_url: photoUrl,
+        caregiver_verification: status === "taken" && photoUrl ? "pending" : undefined,
       };
       setMedicineLogs((logs) => [log, ...logs]);
     },
     [enqueueOfflineAction]
+  );
+
+  const verifyMedicineLog = useCallback(
+    (logId: string, decision: "verified" | "flagged", verifiedBy?: string) => {
+      const reviewer = verifiedBy || profile.full_name || "Caregiver";
+      const nowIso = new Date().toISOString();
+      let matchedMedId: string | null = null;
+      setMedicineLogs((logs) =>
+        logs.map((l) => {
+          if (l.id !== logId) return l;
+          matchedMedId = l.medicine_id;
+          return {
+            ...l,
+            caregiver_verification: decision,
+            verified_at: nowIso,
+            verified_by: reviewer,
+          };
+        }),
+      );
+      const med = matchedMedId ? medicines.find((m) => m.id === matchedMedId) : null;
+      setNotifications((prev) => [
+        {
+          id: `verify-${Date.now()}`,
+          category: decision === "verified" ? "medicine_due" : "caregiver_alert",
+          title:
+            decision === "verified"
+              ? `Dose Photo Verified: ${med?.name || "Medicine"}`
+              : `Please Recheck Medicine: ${med?.name || "Medicine"}`,
+          body:
+            decision === "verified"
+              ? `${reviewer} confirmed you took the right medicine.`
+              : `${reviewer} could not clearly confirm the wrapper photo. Please check or call family.`,
+          read: false,
+          created_at: nowIso,
+          photo_url: med?.photo_url,
+          medicine_id: med?.id,
+          alert_phase: "verify",
+          action_url: "/?tab=medicines",
+        },
+        ...prev,
+      ]);
+      if (decision === "flagged") {
+        setAlerts((prev) => [
+          {
+            id: `alert-flag-${Date.now()}`,
+            category: "medicine",
+            severity: "red",
+            title: `Photo Flagged: ${med?.name || "Medicine"}`,
+            message: `Wrapper photo marked unclear/wrong by ${reviewer}. Follow up immediately.`,
+            timestamp: nowIso,
+            resolved: false,
+          },
+          ...prev,
+        ]);
+      }
+    },
+    [medicines, profile.full_name],
   );
 
   const takeMedicine = useCallback((id: string) => {
@@ -2176,15 +2340,19 @@ export function useMemoryBondStore() {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
-  const addNotification = useCallback((n: { title: string; body: string; category?: any; action_url?: string } | Omit<AppNotification, "id" | "created_at">) => {
+  const addNotification = useCallback((n: Omit<AppNotification, "id" | "created_at"> | { title: string; body: string; category?: AppNotification["category"]; action_url?: string; photo_url?: string; medicine_id?: string; scheduled_time?: string; alert_phase?: AppNotification["alert_phase"] }) => {
     const fullNotif: AppNotification = {
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: n.title,
       body: n.body,
-      category: (n as any).category || "general",
+      category: n.category || "general",
       read: false,
       created_at: new Date().toISOString(),
-      action_url: (n as any).action_url,
+      action_url: n.action_url,
+      photo_url: n.photo_url,
+      medicine_id: n.medicine_id,
+      scheduled_time: n.scheduled_time,
+      alert_phase: n.alert_phase,
     };
     setNotifications((prev) => [fullNotif, ...prev]);
     return fullNotif;
@@ -2544,6 +2712,106 @@ export function useMemoryBondStore() {
     []
   );
 
+  // Voice Postcards Actions
+  const addVoicePostcard = useCallback((postcard: Omit<VoicePostcard, "id" | "created_at">) => {
+    const newItem: VoicePostcard = {
+      ...postcard,
+      id: `vp-${Date.now()}`,
+      created_at: new Date().toISOString(),
+      listened: false,
+    };
+    setVoicePostcards((prev) => [newItem, ...prev]);
+    setNotifications((prev) => [
+      {
+        id: `vp-notif-${Date.now()}`,
+        category: "general",
+        title: `Voice Wish from ${postcard.from_name}`,
+        body: postcard.message_text.slice(0, 90),
+        read: false,
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+    return newItem;
+  }, []);
+
+  const markVoicePostcardListened = useCallback((id: string) => {
+    setVoicePostcards((prev) => prev.map((vp) => (vp.id === id ? { ...vp, listened: true } : vp)));
+  }, []);
+
+  const deleteVoicePostcard = useCallback((id: string) => {
+    setVoicePostcards((prev) => prev.filter((vp) => vp.id !== id));
+  }, []);
+
+  // Multi-Caregiver Shift Handover Notes
+  const addHandoverNote = useCallback((author_name: string, role: string, note: string) => {
+    const item: ShiftHandoverNote = {
+      id: `hn-${Date.now()}`,
+      author_name: author_name.trim() || "Family Caregiver",
+      role: role.trim() || "Caregiver",
+      note: note.trim(),
+      created_at: new Date().toISOString(),
+    };
+    setHandoverNotes((prev) => [item, ...prev]);
+    return item;
+  }, []);
+
+  const deleteHandoverNote = useCallback((id: string) => {
+    setHandoverNotes((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  // Apna Gaon / Apna Sheher Custom Cultural Pack
+  const addCustomCulturalMemory = useCallback((mem: Omit<CustomCulturalMemory, "id" | "created_at">) => {
+    const item: CustomCulturalMemory = {
+      ...mem,
+      id: `cm-${Date.now()}`,
+      created_at: new Date().toISOString(),
+    };
+    setCustomCulturalMemories((prev) => [item, ...prev]);
+    return item;
+  }, []);
+
+  const deleteCustomCulturalMemory = useCallback((id: string) => {
+    setCustomCulturalMemories((prev) => prev.filter((c) => c.id !== id));
+  }, []);
+
+  // 1-Tap Senior Refill Request to Caregiver
+  const requestMedicineRefill = useCallback((medId: string) => {
+    const med = medicines.find((m) => m.id === medId);
+    if (!med) return;
+    addAlert({
+      category: "medicine",
+      severity: "yellow",
+      title: `Refill Requested: ${med.name}`,
+      message: `${profile.full_name || "Senior"} requested a refill (${med.stock} ${med.unit}s remaining).`,
+    });
+    setNotifications((prev) => [
+      {
+        id: `refill-req-${Date.now()}`,
+        category: "medicine_low",
+        title: `Refill Requested: ${med.name}`,
+        body: `Only ${med.stock} ${med.unit}s left. Caregiver notified.`,
+        read: false,
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+  }, [medicines, profile.full_name, addAlert]);
+
+  // Safety Check-In ("Sab theek hai?")
+  const recordCheckIn = useCallback(() => {
+    setProfile((prev) => ({ ...prev, last_checkin_at: new Date().toISOString() }));
+  }, []);
+
+  const triggerInactivityAlert = useCallback((note?: string) => {
+    addAlert({
+      category: "activity",
+      severity: "yellow",
+      title: "Check-In Needed",
+      message: note || `No recent activity check-in from ${profile.full_name || "Senior"}. Please check in kindly.`,
+    });
+  }, [profile.full_name, addAlert]);
+
   return {
     // Network & Demo state
     isOnline: effectiveOnline,
@@ -2573,6 +2841,7 @@ export function useMemoryBondStore() {
     updateMedicine,
     deleteMedicine,
     markMedicineStatus,
+    verifyMedicineLog,
 
     // Reminders & 3-Stage Escalation
     reminders,
@@ -2816,6 +3085,27 @@ export function useMemoryBondStore() {
     addHealthMeasurement,
     updateHealthMeasurement,
     deleteHealthMeasurement,
+
+    // Family Voice Postcards
+    voicePostcards,
+    addVoicePostcard,
+    markVoicePostcardListened,
+    deleteVoicePostcard,
+
+    // Multi-Caregiver Shift Handover Notes
+    handoverNotes,
+    addHandoverNote,
+    deleteHandoverNote,
+
+    // Apna Gaon / Apna Sheher Custom Cultural Pack
+    customCulturalMemories,
+    addCustomCulturalMemory,
+    deleteCustomCulturalMemory,
+
+    // Refill Request & Safety Check-In
+    requestMedicineRefill,
+    recordCheckIn,
+    triggerInactivityAlert,
 
     // User Data Reload on Auth Change / Account Switch
     reloadUserData: useCallback(() => {

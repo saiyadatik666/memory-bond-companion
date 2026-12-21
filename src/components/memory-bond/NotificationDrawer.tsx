@@ -164,6 +164,25 @@ export function NotificationDrawer({
                 <p className="text-xs text-muted-foreground leading-relaxed font-medium">
                   {notif.body}
                 </p>
+                {notif.photo_url && (
+                  <div className="rounded-xl overflow-hidden border border-[#E2EAF5] bg-[#F8FAFD] p-1">
+                    <img
+                      src={notif.photo_url}
+                      alt={notif.title}
+                      className="w-full max-h-36 object-contain rounded-lg"
+                    />
+                  </div>
+                )}
+                {notif.alert_phase === "pre_30m" && (
+                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E0F2FE] text-[#0369A1] text-[10px] font-black">
+                    30-Min Advance Reminder
+                  </span>
+                )}
+                {notif.alert_phase === "overdue" && (
+                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] text-[10px] font-black">
+                    Overdue Alert
+                  </span>
+                )}
                 <div className="flex items-center gap-1 text-[11px] text-muted-foreground/80 font-mono">
                   <Clock className="h-3 w-3" />
                   <span>

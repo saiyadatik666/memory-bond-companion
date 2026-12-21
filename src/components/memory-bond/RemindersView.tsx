@@ -22,12 +22,14 @@ import {
   Timer,
   Check,
   X,
+  Camera,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { MemoryBondStore, Reminder } from "@/lib/memoryBondStore";
+import type { MemoryBondStore, Reminder, Medicine } from "@/lib/memoryBondStore";
+import { MedicinePhotoFlowModal } from "./MedicinePhotoFlowModal";
 import { speakText, startSpeechRecognition, parseVoiceIntent } from "@/lib/voiceParser";
 import {
   getLocalTodayDateString,
@@ -56,6 +58,7 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
   // Modal states
   const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
   const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
+  const [photoReminderState, setPhotoReminderState] = useState<{ reminderId: string; medicine: Medicine } | null>(null);
   const [activeTab, setActiveTab] = useState<"all" | "today" | "upcoming" | "completed">("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
 
@@ -538,11 +541,28 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
                     <Button
                       size="sm"
                       variant={isDoneToday ? "outline" : "default"}
-                      onClick={() => store.markReminderDone(rem.id)}
-                      className="rounded-xl gap-1.5 font-bold"
+                      onClick={() => {
+                        if (!isDoneToday && rem.type === "medicine") {
+                          const titleLow = (rem.title || "").toLowerCase();
+                          const matchedMed =
+                            store.medicines.find((m) =>
+                              titleLow.includes(m.name.toLowerCase().split(" ")[0] || "___"),
+                            ) || store.medicines[0];
+                          if (matchedMed) {
+                            setPhotoReminderState({ reminderId: rem.id, medicine: matchedMed });
+                            return;
+                          }
+                        }
+                        store.markReminderDone(rem.id);
+                      }}
+                      className="rounded-xl gap-1.5 font-bold cursor-pointer"
                     >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {isDoneToday ? "Done" : "Mark Done"}
+                      {!isDoneToday && rem.type === "medicine" ? (
+                        <Camera className="h-4 w-4" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" />
+                      )}
+                      {isDoneToday ? "Done" : rem.type === "medicine" ? "Photo & Done" : "Mark Done"}
                     </Button>
 
                     <Button
@@ -657,6 +677,17 @@ export function RemindersView({ store }: { store: MemoryBondStore }) {
             </form>
           </div>
         </div>
+      )}
+      {/* Mandatory Wrapper Photo Modal for Medicine Reminders */}
+      {photoReminderState && (
+        <MedicinePhotoFlowModal
+          medicine={photoReminderState.medicine}
+          store={store}
+          onClose={() => setPhotoReminderState(null)}
+          onConfirmed={() => {
+            store.markReminderDone(photoReminderState.reminderId);
+          }}
+        />
       )}
     </div>
   );
