@@ -270,7 +270,7 @@ export function FitnessVideoModal({
               </Button>
             )}
             <Button type="button" size="sm" variant="outline" onClick={handleReplay} className="min-h-10 rounded-xl font-bold gap-1 cursor-pointer bg-white">
-              <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replay
+              <RotateCcw className="h-4 w-4" aria-hidden="true" /> {isHi ? "दोहराएँ" : "Replay"}
             </Button>
             <Button
               type="button"
@@ -280,15 +280,15 @@ export function FitnessVideoModal({
               aria-pressed={showCaptions}
               className={`min-h-10 rounded-xl font-bold gap-1 cursor-pointer ${showCaptions ? "bg-emerald-100 border-emerald-400 text-emerald-950" : "bg-white"}`}
             >
-              <Subtitles className="h-4 w-4" aria-hidden="true" /> CC
+              <Subtitles className="h-4 w-4" aria-hidden="true" /> {isHi ? "उपशीर्षक" : "CC"}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={handleFullscreen} className="min-h-10 rounded-xl font-bold gap-1 cursor-pointer bg-white">
-              <Maximize2 className="h-4 w-4" aria-hidden="true" /> Fullscreen
+              <Maximize2 className="h-4 w-4" aria-hidden="true" /> {isHi ? "पूरी स्क्रीन" : "Fullscreen"}
             </Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-[#486581]">Speed:</span>
+            <span className="text-xs font-bold text-[#486581]">{isHi ? "गति:" : "Speed:"}</span>
             {([0.5, 0.75, 1] as const).map((spd) => (
               <button
                 key={spd}
@@ -358,9 +358,18 @@ export function FitnessVideoModal({
         )}
 
         {activity.videoSourceLabel && youtubeId && (
-          <p className="text-[11px] font-semibold text-[#5B728D]">
-            Source: {activity.videoSourceLabel}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#5B728D]">
+            <span>{isHi ? "स्रोत:" : "Source:"} {activity.videoSourceLabel}</span>
+            <a
+              href={`https://www.youtube.com/watch?v=${youtubeId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-emerald-700 hover:underline font-black inline-flex items-center gap-1"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              {isHi ? "YouTube पर देखें" : "Open on YouTube"}
+            </a>
+          </div>
         )}
 
         <div className="flex justify-end gap-2 pt-1">

@@ -668,3 +668,28 @@ export function buildRichFamilyMemoryText(
   }
   return `This is ${person.name}, your ${person.relationship}, who cares deeply about you and stays connected with your family.${extra}${bday}`.trim();
 }
+
+/**
+ * Reads the persisted per-game level from localStorage (matching CognitiveGamesHub)
+ * so Home and Memory Match always display the exact same level.
+ */
+export function getSavedGameLevel(
+  gameId = "card_match",
+  sessions?: Array<{ game_type?: string; level?: number }>,
+): number {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(`mb_game_level_${gameId}`);
+      if (raw) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 30) {
+          return Math.floor(parsed);
+        }
+      }
+    } catch { /* ignore storage errors */ }
+  }
+  const matched = (sessions || []).find((s) => s.game_type === gameId && typeof s.level === "number");
+  if (matched?.level && matched.level >= 1) return Math.floor(matched.level);
+  const firstLevel = sessions?.[0]?.level;
+  return typeof firstLevel === "number" && firstLevel >= 1 ? Math.floor(firstLevel) : 1;
+}

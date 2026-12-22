@@ -498,13 +498,18 @@ async function run() {
     }
   });
 
-  await test("All 5 yoga/chair-squat local guide photos exist (>50 KB) and zero broken paths exist in FITNESS_LIBRARY", () => {
+  await test("All 10 yoga/chair-squat/anulom/shoulder local guide photos exist (>50 KB) and zero broken paths exist in FITNESS_LIBRARY", () => {
     const required = [
       "/images/yoga/surya_step1.jpg",
       "/images/yoga/surya_step2.jpg",
       "/images/yoga/surya_step3.jpg",
+      "/images/yoga/chair_squat_step1.jpg",
       "/images/yoga/chair_squat_step2.jpg",
       "/images/yoga/chair_squat_step3.jpg",
+      "/images/yoga/anulom_vilom_step1.jpg",
+      "/images/yoga/anulom_vilom_step2.jpg",
+      "/images/yoga/shoulder_rolls_step1.jpg",
+      "/images/yoga/shoulder_rolls_step2.jpg",
     ];
     for (const rel of required) {
       const fp = path.join(process.cwd(), "public", rel.replace(/^\//, ""));
@@ -740,6 +745,165 @@ async function run() {
     assert.ok(vp.scoreVoiceNaturalness(neerja, "en-IN") > vp.scoreVoiceNaturalness(david, "en-IN"));
     assert.equal(vp.detectChunkSpeechLocale("यह आपके पोते हैं", "en-IN"), "hi-IN");
     assert.equal(vp.detectChunkSpeechLocale("આ તમારા પૌત્ર છે", "en-IN"), "gu-IN");
+  });
+
+  // -------------------------------------------------------------------------
+  // 17. Road & Travel Help: Village variants, OSRM steps, Nearby POIs, Weather, Saved/Recent
+  // -------------------------------------------------------------------------
+  const travelStore = await import("./src/lib/safety/travelStore");
+
+  await test("buildSearchQueryVariants generates phonetic spelling variant for Nundasan -> Nandasan", () => {
+    const variants = mapSvc.buildSearchQueryVariants("Nundasan");
+    assert.ok(variants.includes("Nundasan") && variants.includes("Nandasan"), `Unexpected variants: ${variants}`);
+  });
+
+  await test("calculateRouteOSRM formats human-readable turn-by-turn directions from OSRM maneuvers", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      ({
+        ok: true,
+        json: async () => ({
+          routes: [
+            {
+              distance: 4200,
+              duration: 540,
+              geometry: { coordinates: [[72.57, 23.02], [72.58, 23.03]] },
+              legs: [
+                {
+                  steps: [
+                    { maneuver: { type: "depart" }, name: "SG Highway", distance: 1200, duration: 150 },
+                    { maneuver: { type: "turn", modifier: "left" }, name: "Ashram Road", distance: 2500, duration: 300 },
+                    { maneuver: { type: "arrive" }, name: "Civil Hospital", distance: 500, duration: 90 },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      }) as Response;
+    try {
+      const route = await mapSvc.calculateRouteOSRM(
+        { lat: 23.02, lng: 72.57 },
+        { lat: 23.03, lng: 72.58 },
+        "Ahmedabad",
+        "Civil Hospital"
+      );
+      assert.ok(route && route.distanceKm === 4.2 && route.steps.length === 3);
+      assert.ok(route.steps[0].instruction.includes("Start along SG Highway"));
+      assert.ok(route.steps[1].instruction.includes("Turn left onto Ashram Road"));
+      assert.ok(route.steps[2].instruction.includes("Arrive at Civil Hospital"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("searchNearbyHelpServices falls back to Photon POIs and reports error honestly when all providers fail", async () => {
+    const originalFetch = globalThis.fetch;
+    const ahmedabad = {
+      name: "Ahmedabad",
+      city: "Ahmedabad",
+      state: "Gujarat",
+      country: "India",
+      latitude: 23.0225,
+      longitude: 72.5714,
+      displayName: "Ahmedabad, Gujarat, India",
+      source: "manual" as const,
+    };
+
+    // Case A: Nominatim fails, Photon succeeds
+    globalThis.fetch = async (url: RequestInfo | URL) => {
+      const s = String(url);
+      if (s.includes("nominatim.openstreetmap.org")) {
+        return { ok: false, status: 403 } as Response;
+      }
+      if (s.includes("photon.komoot.io")) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [72.58, 23.03] },
+                properties: { osm_id: 77, osm_value: "hospital", name: "VS General Hospital", city: "Ahmedabad", state: "Gujarat", country: "India" },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${s}`);
+    };
+    try {
+      const okRes = await mapSvc.searchNearbyHelpServices(ahmedabad, "hospital");
+      assert.equal(okRes.status, "ok");
+      assert.ok(okRes.results.some((r) => r.name === "VS General Hospital"));
+
+      // Case B: All providers fail on pharmacy -> status: "error"
+      globalThis.fetch = async () => {
+        throw new Error("Simulated network failure");
+      };
+      const errRes = await mapSvc.searchNearbyHelpServices(ahmedabad, "pharmacy");
+      assert.equal(errRes.status, "error");
+      assert.equal(errRes.results.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("fetchLiveWeatherOpenMeteo returns null cleanly on HTTP error (never hangs)", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 503 }) as Response;
+    try {
+      const wx = await mapSvc.fetchLiveWeatherOpenMeteo(23.02, 72.57);
+      assert.equal(wx, null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test("OpenStreetMap fallback URLs & isolated Saved/Recent storage work cleanly", () => {
+    const dirUrl = travelStore.buildOpenStreetMapDirectionsUrl(
+      { lat: 23.03, lng: 72.58 },
+      { lat: 23.02, lng: 72.57 }
+    );
+    assert.ok(dirUrl.includes("openstreetmap.org/directions") && dirUrl.includes("23.02000") && dirUrl.includes("23.03000"));
+
+    const hadWindow = "window" in globalThis;
+    if (!hadWindow) (globalThis as any).window = globalThis;
+    try {
+      const saved = travelStore.persistSavedPlace({
+        id: "test-home-1",
+        type: "home",
+        label: "Home",
+        customName: "Test Home",
+        lat: 23.02,
+        lng: 72.57,
+        address: "Test Address",
+        savedAt: "2026-12-22",
+      });
+      assert.ok(saved.some((p) => p.id === "test-home-1"));
+
+      const recents = travelStore.addRecentDestination({
+        name: "Nundasan",
+        address: "Nundasan, Mahesana, Gujarat",
+        lat: 23.43,
+        lng: 72.42,
+      });
+      assert.ok(recents.some((r) => r.name === "Nundasan"));
+    } finally {
+      if (!hadWindow) delete (globalThis as any).window;
+    }
+  });
+
+  await test("getSavedGameLevel syncs Home Gentle Lvl with CognitiveGamesHub mb_game_level_card_match", () => {
+    const hadWindow = "window" in globalThis;
+    if (!hadWindow) (globalThis as any).window = globalThis;
+    try {
+      localStorage.setItem("mb_game_level_card_match", "2");
+      assert.equal(care.getSavedGameLevel("card_match", [{ game_type: "card_match", level: 1 }]), 2);
+      localStorage.removeItem("mb_game_level_card_match");
+      assert.equal(care.getSavedGameLevel("card_match", [{ game_type: "card_match", level: 1 }]), 1);
+    } finally {
+      if (!hadWindow) delete (globalThis as any).window;
+    }
   });
 
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 /**
  * Renders either a real/uploaded photograph OR a crisp, cohesive sunlit-studio
  * instructional SVG pose diagram (distinct per exercise and step — zero broken images,
@@ -19,14 +21,21 @@ export function PoseVisual({
   className?: string;
   showLabel?: boolean;
 }) {
+  const { lang } = useI18n();
+  const isHi = lang === "hi";
   // Only render <img> for verified uploaded/local photos that actually exist in /public.
   // Never emit broken image paths for ungenerated assets.
   const AVAILABLE_YOGA_IMAGES = new Set([
     "/images/yoga/surya_step1.jpg",
     "/images/yoga/surya_step2.jpg",
     "/images/yoga/surya_step3.jpg",
+    "/images/yoga/chair_squat_step1.jpg",
     "/images/yoga/chair_squat_step2.jpg",
     "/images/yoga/chair_squat_step3.jpg",
+    "/images/yoga/anulom_vilom_step1.jpg",
+    "/images/yoga/anulom_vilom_step2.jpg",
+    "/images/yoga/shoulder_rolls_step1.jpg",
+    "/images/yoga/shoulder_rolls_step2.jpg",
   ]);
   const isYogaGuideImage = Boolean(photoUrl && AVAILABLE_YOGA_IMAGES.has(photoUrl));
   const isRealLocalOrUpload = Boolean(
@@ -40,10 +49,10 @@ export function PoseVisual({
 
   if (isRealLocalOrUpload && photoUrl) {
     const labelText = isYogaGuideImage
-      ? "Illustrated Guide"
+      ? isHi ? "उदाहरण चित्र" : "Illustrated Guide"
       : photoUrl.startsWith("/images/cultural/")
-        ? "Cultural Photo"
-        : "Verified Photo";
+        ? isHi ? "सांस्कृतिक फ़ोटो" : "Cultural Photo"
+        : isHi ? "प्रमाणित फ़ोटो" : "Verified Photo";
     return (
       <div className={`relative overflow-hidden bg-emerald-50 ${className}`}>
         <img src={photoUrl} alt={alt} className="w-full h-full object-cover" loading="lazy" />
@@ -306,7 +315,7 @@ export function PoseVisual({
       </svg>
       {showLabel && (
         <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-white/95 border border-emerald-200 text-[10px] font-bold text-[#0F243E] shadow-2xs">
-          Illustrated Guide
+          {isHi ? "उदाहरण चित्र" : "Illustrated Guide"}
         </span>
       )}
     </div>

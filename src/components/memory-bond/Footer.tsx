@@ -181,7 +181,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium text-[#1E6FD9] font-bold"
                 >
                   <Mic className="h-3.5 w-3.5 text-[#1E6FD9]" />
-                  Voice AI
+                  {t("qaVoiceAi") || "Voice AI"}
                 </button>
               </li>
               <li>
@@ -191,7 +191,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium"
                 >
                   <Users className="h-3.5 w-3.5 text-rose-500" />
-                  Family Tree
+                  {t("qaFamilyTree") || "Family Tree"}
                 </button>
               </li>
               <li>
@@ -201,7 +201,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium"
                 >
                   <Heart className="h-3.5 w-3.5 text-pink-500" />
-                  Memories
+                  {t("journal") || "Memories"}
                 </button>
               </li>
               <li>
@@ -211,7 +211,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium"
                 >
                   <Clock className="h-3.5 w-3.5 text-emerald-500" />
-                  Memory Garden
+                  {t("qaMemoryGarden") || "Memory Garden"}
                 </button>
               </li>
               <li>
@@ -221,7 +221,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium text-emerald-600 dark:text-emerald-400 font-bold"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
-                  Cultural Hub
+                  {t("qaCulturalHub") || "Cultural Hub"}
                 </button>
               </li>
               <li>
@@ -231,7 +231,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium text-sky-600 dark:text-sky-400 font-bold"
                 >
                   <MapPin className="h-3.5 w-3.5 text-sky-500" />
-                  NER Accessibility & Logistics
+                  {t("roadHelp") || "Road & Travel Help"}
                 </button>
               </li>
             </ul>
@@ -241,7 +241,7 @@ export function Footer({
           <div className="lg:col-span-2 space-y-3">
             <h4 className="text-sm font-extrabold uppercase tracking-wider text-foreground/90 flex items-center gap-2">
               <Users className="h-4 w-4 text-cyan-500" />
-              Support
+              {t("support") || "Support"}
             </h4>
             <ul className="space-y-2 text-sm text-muted-foreground">
               {isCaregiver && (
@@ -273,7 +273,7 @@ export function Footer({
                   className="hover:text-[#DC2626] hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-bold text-[#DC2626]"
                 >
                   <span className="h-2 w-2 rounded-full bg-[#DC2626]" />
-                  SOS Emergency
+                  {t("sos") || "SOS Emergency"}
                 </button>
               </li>
               <li>
@@ -283,7 +283,7 @@ export function Footer({
                   className="hover:text-primary hover:translate-x-1 transition-all flex items-center gap-2 cursor-pointer font-medium"
                 >
                   <LifeBuoy className="h-3.5 w-3.5 text-cyan-500" />
-                  Voice Help & AI
+                  {t("qaVoiceAi") || "Voice Help & AI"}
                 </button>
               </li>
             </ul>

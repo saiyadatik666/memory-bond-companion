@@ -490,7 +490,9 @@ export function YogaMovementView({ store }: { store: MemoryBondStore }) {
                     </h3>
                     <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#E6F7F0] text-[#047857] border border-emerald-200/80 text-xs font-black shrink-0">
                       <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
-                      {act.difficulty}
+                      {act.difficulty === "Beginner"
+                        ? isHi ? "शुरुआती" : isGu ? "શરૂઆત" : "Beginner"
+                        : isHi ? "हल्का अभ्यास" : isGu ? "હળવો અભ્યાસ" : "Gentle"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[#486581]">
@@ -592,7 +594,7 @@ export function YogaMovementView({ store }: { store: MemoryBondStore }) {
                         className="text-left flex-1 min-w-0 hover:underline cursor-pointer"
                       >
                         <span className="font-black text-[#047857]">
-                          Step {activeStep.stepNumber} of {act.steps.length}
+                          {isHi ? `कदम ${activeStep.stepNumber} / ${act.steps.length}` : `Step ${activeStep.stepNumber} of ${act.steps.length}`}
                         </span>
                         <span className="mx-1.5 text-slate-300" aria-hidden="true">|</span>
                         <span className="font-semibold text-[#334E68]">

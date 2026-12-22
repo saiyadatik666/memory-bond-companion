@@ -97,6 +97,7 @@ export function MemoryBondApp() {
 
   const [isSosOpen, setIsSosOpen] = useState<boolean>(false);
   const [isVoiceOpen, setIsVoiceOpen] = useState<boolean>(false);
+  const [voiceInitialQuery, setVoiceInitialQuery] = useState<string | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isMemoryStoryOpen, setIsMemoryStoryOpen] = useState<boolean>(false);
   const isReduced = useAppReducedMotion(store.profile.reduced_motion);
@@ -448,7 +449,10 @@ export function MemoryBondApp() {
         <Header
           store={store}
           currentTab={currentTab}
-          onOpenVoice={() => setIsVoiceOpen(true)}
+          onOpenVoice={(initialQuery) => {
+            setVoiceInitialQuery(initialQuery || null);
+            setIsVoiceOpen(true);
+          }}
           onOpenNotifications={() => setIsNotificationsOpen(true)}
           onNavigate={handleNavigate}
           onSignOut={handleSignOut}
@@ -629,10 +633,14 @@ export function MemoryBondApp() {
 
         <VoiceAssistantModal
           isOpen={isVoiceOpen}
-          onClose={() => setIsVoiceOpen(false)}
+          onClose={() => {
+            setIsVoiceOpen(false);
+            setVoiceInitialQuery(null);
+          }}
           store={store}
           onNavigate={handleNavigate}
           activeTab={currentTab}
+          initialQuery={voiceInitialQuery}
         />
 
         <NotificationDrawer

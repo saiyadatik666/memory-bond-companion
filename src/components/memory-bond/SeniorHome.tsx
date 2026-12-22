@@ -33,7 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { MemoryBondStore, Medicine } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
-import { getLocalDateKey, getMedicineSlotStatuses, getMedicineStockMetrics } from "@/lib/careLogic";
+import { getLocalDateKey, getMedicineSlotStatuses, getMedicineStockMetrics, getSavedGameLevel } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { MedicinePhotoFlowModal, PillVisualBadge } from "./MedicinePhotoFlowModal";
 import { YaadeinSlideshowModal } from "./YaadeinSlideshowModal";
@@ -211,7 +211,10 @@ export function SeniorHome({
             <span className="text-xs font-bold text-[#627D98]">• {isHi ? "वैकल्पिक • कोई टाइमर नहीं" : "Optional • No Timer"}</span>
           </div>
           <span className="text-xs font-black text-purple-600 bg-white px-2.5 py-0.5 rounded-full border border-purple-100 shadow-2xs">
-            {isHi ? `स्तर ${store.gameSessions[0]?.level || 1}` : `Gentle Lvl ${store.gameSessions[0]?.level || 1}`}
+            {(() => {
+              const cardLevel = getSavedGameLevel("card_match", store.gameSessions);
+              return isHi ? `स्तर ${cardLevel}` : `Gentle Lvl ${cardLevel}`;
+            })()}
           </span>
         </div>
 

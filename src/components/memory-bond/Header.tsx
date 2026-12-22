@@ -40,7 +40,7 @@ import { voiceManager } from "@/lib/voiceProvider";
 export interface HeaderProps {
   store: MemoryBondStore;
   currentTab?: string;
-  onOpenVoice: () => void;
+  onOpenVoice: (initialQuery?: string) => void;
   onOpenNotifications: () => void;
   onNavigate: (tab: string) => void;
   onSignOut?: () => void;
@@ -132,7 +132,7 @@ export function Header({
       if (onOpenSos) onOpenSos();
       else onNavigate("home");
     } else {
-      onOpenVoice();
+      onOpenVoice(rawQuery.trim());
     }
   };
 

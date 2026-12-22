@@ -65,6 +65,8 @@ import {
   getExternalNavigationUrl,
   buildExactGoogleMapsUrl,
   buildExactGoogleMapsDirectionsUrl,
+  buildOpenStreetMapUrl,
+  buildOpenStreetMapDirectionsUrl,
   loadSelectedSearchLocation,
   saveSelectedSearchLocation,
   isOnline,
@@ -131,7 +133,13 @@ export function SeniorNerAccessibilityView({
   >("hospital");
   const [helpServices, setHelpServices] = useState<HelpServiceResult[]>([]);
   const [helpSearchNotice, setHelpSearchNotice] = useState<string | null>(null);
+  const [helpServicesStatus, setHelpServicesStatus] = useState<"idle" | "ok" | "empty" | "error">("idle");
   const [isLoadingHelpServices, setIsLoadingHelpServices] = useState(false);
+  const [isLoadingWeather, setIsLoadingWeather] = useState(true);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [isSpeakingWeather, setIsSpeakingWeather] = useState(false);
+  const [weatherSpokenBanner, setWeatherSpokenBanner] = useState<string | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
 
   // Search input & autocomplete state for search bar directly above map (Problem 2)
   const [searchLocationQuery, setSearchLocationQuery] = useState("");
@@ -304,7 +312,24 @@ export function SeniorNerAccessibilityView({
     }
   }, []);
 
-  // 1C. Location-Aware Help Services Fetcher (Requirements 1, 2, 3, 4)
+  // 1C. Location-Aware Help Services + Weather Fetcher (with real loading, timeout & error states!)
+  const loadWeatherForCoords = useCallback(async (lat: number, lng: number) => {
+    setIsLoadingWeather(true);
+    setWeatherError(null);
+    const wx = await fetchLiveWeatherOpenMeteo(lat, lng);
+    setIsLoadingWeather(false);
+    if (wx) {
+      setLiveWeather(wx);
+    } else {
+      setLiveWeather(null);
+      setWeatherError(
+        currentLanguage === "hi"
+          ? "लाइव मौसम अभी उपलब्ध नहीं है। कृपया 'पुनः प्रयास करें' दबाएँ।"
+          : "Live weather could not be loaded right now. Tap Retry to check again."
+      );
+    }
+  }, [currentLanguage]);
+
   const loadNearbyServices = useCallback(
     async (
       loc: SelectedSearchLocation,
@@ -312,21 +337,23 @@ export function SeniorNerAccessibilityView({
     ) => {
       setIsLoadingHelpServices(true);
       setHelpSearchNotice(null);
+      setHelpServicesStatus("idle");
 
       const res = await searchNearbyHelpServices(loc, cat);
       setHelpServices(res.results);
       setHelpSearchNotice(res.message);
+      setHelpServicesStatus(res.status);
       setIsLoadingHelpServices(false);
 
       // Preload live weather and road analysis for this selected location
-      fetchLiveWeatherOpenMeteo(loc.latitude, loc.longitude).then(setLiveWeather);
+      void loadWeatherForCoords(loc.latitude, loc.longitude);
       analyzeRoadSafety(
         { lat: loc.latitude, lng: loc.longitude },
         { lat: loc.latitude + 0.04, lng: loc.longitude + 0.04 },
         loc.name
       ).then(setRoadAnalysis);
     },
-    []
+    [loadWeatherForCoords]
   );
 
   // Automatically refresh nearby help services when selected location or category changes
@@ -624,6 +651,61 @@ export function SeniorNerAccessibilityView({
     announceToUser(text);
   }, [liveWeather, roadAnalysis, currentLanguage, announceToUser]);
 
+  // Dedicated Read Weather Speech Handler — always reads actual live temperature, condition & alerts clearly!
+  const speakLiveWeather = useCallback(() => {
+    if (isSpeakingWeather) {
+      stopSpeaking();
+      setIsSpeakingWeather(false);
+      return;
+    }
+
+    const placeName = selectedSearchLocation.city || selectedSearchLocation.name;
+    let summary = "";
+    if (!liveWeather) {
+      summary =
+        currentLanguage === "hi"
+          ? `${placeName} का लाइव मौसम अभी लोड नहीं हुआ है। कृपया पुनः प्रयास दबाएँ।`
+          : `Live weather for ${placeName} is currently unavailable. Please tap Retry Weather.`;
+    } else {
+      const warnText =
+        liveWeather.activeWarnings.length > 0
+          ? currentLanguage === "hi"
+            ? ` सावधानी: ${liveWeather.activeWarnings[0]!.title}।`
+            : ` Alert: ${liveWeather.activeWarnings[0]!.title}.`
+          : currentLanguage === "hi"
+            ? " कोई मौसम चेतावनी नहीं है।"
+            : " No severe weather alerts.";
+
+      summary =
+        currentLanguage === "hi"
+          ? `${placeName} में अभी मौसम ${liveWeather.condition} है। तापमान ${liveWeather.temperatureC} डिग्री सेल्सियस, हवा ${liveWeather.windSpeedKmh} किलोमीटर प्रति घंटा और बारिश ${liveWeather.precipitationMm} मिलीमीटर है।${warnText}`
+          : currentLanguage === "gu"
+            ? `${placeName} માં હાલનું હવામાન ${liveWeather.condition} છે. તાપમાન ${liveWeather.temperatureC} ડિગ્રી, પવન ${liveWeather.windSpeedKmh} કિમી પ્રતિ કલાક છે.`
+            : `Weather in ${placeName}: ${liveWeather.condition}, ${liveWeather.temperatureC} degrees Celsius, wind ${liveWeather.windSpeedKmh} kilometers per hour, rainfall ${liveWeather.precipitationMm} millimeters.${warnText}`;
+    }
+
+    setWeatherSpokenBanner(summary);
+    setSpokenMessage(summary);
+    stopSpeaking();
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch { /* ignore */ }
+    setIsSpeakingWeather(true);
+    speakText(summary, speechLocale || (currentLanguage === "hi" ? "hi-IN" : "en-IN"), () => {
+      setIsSpeakingWeather(false);
+    });
+  }, [isSpeakingWeather, liveWeather, selectedSearchLocation, currentLanguage, speechLocale]);
+
+  const handleCopyLocationText = useCallback(async (text: string, label = "Copied!") => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedNotice(label);
+        setTimeout(() => setCopiedNotice(null), 2500);
+      }
+    } catch { /* ignore */ }
+  }, []);
+
   // Refresh All Live Data (Requirement 22)
   const handleRefreshAll = useCallback(() => {
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -837,7 +919,7 @@ export function SeniorNerAccessibilityView({
     announceToUser(spoken);
   };
 
-  // Route Calculation via Real OSRM Engine (Requirement 8 & 9)
+  // Route Calculation via Real OSRM Engine — works from GPS OR Selected Starting City!
   const handleCalculateRoute = async (target?: SelectedLocationState) => {
     const dest = target || selectedLocation;
     if (!dest) {
@@ -849,38 +931,43 @@ export function SeniorNerAccessibilityView({
       return;
     }
 
-    if (!locationState.coords) {
-      const errMsg =
-        currentLanguage === "hi"
-          ? "आपका वर्तमान स्थान उपलब्ध नहीं है। मार्ग गणना के लिए स्थान अनुमति सक्षम करें।"
-          : currentLanguage === "gu"
-          ? "તમારું વર્તમાન સ્થાન ઉપલબ્ધ નથી. રસ્તો ગણવા માટે લોકેશન ચાલુ કરો."
-          : "Your current location is unavailable. Enable location to calculate the route.";
-      setRouteError(errMsg);
-      announceToUser(errMsg);
-      setIsPermissionModalOpen(true);
-      return;
-    }
-
     if (!isOnline()) {
       setRouteError("Internet connection required for live map and routing.");
       announceToUser("Internet connection required for live routing.");
       return;
     }
 
+    // Use live GPS if available; otherwise cleanly use the selected starting city/area!
+    const hasGps = Boolean(locationState.coords);
+    const originPos: LatLng = locationState.coords || {
+      lat: selectedSearchLocation.latitude,
+      lng: selectedSearchLocation.longitude,
+    };
+    const originName = hasGps
+      ? currentLanguage === "hi"
+        ? "आपका वर्तमान GPS स्थान"
+        : currentLanguage === "gu"
+          ? "તમારું વર્તમાન GPS સ્થાન"
+          : "Your Current GPS Location"
+      : `${selectedSearchLocation.name}${selectedSearchLocation.state ? `, ${selectedSearchLocation.state}` : ""} (Selected Start)`;
+
+    // Guard: if origin and destination are practically the same spot (< 80m), tell the user clearly
+    if (calculateDistanceKm(originPos, { lat: dest.lat, lng: dest.lng }) < 0.08) {
+      const sameMsg =
+        currentLanguage === "hi"
+          ? "शुरुआती जगह और गंतव्य एक ही स्थान हैं। कृपया किसी दूसरे स्थान (जैसे अस्पताल या शहर) पर टैप करें।"
+          : "Your starting point and destination are the same spot. Search or tap another place (like a hospital or nearby town) to get directions.";
+      setRouteError(sameMsg);
+      setAvailableRoutes([]);
+      setActiveRoute(null);
+      return;
+    }
+
     setIsCalculatingRoute(true);
     setRouteError(null);
     setOperationLoadingText(
-      currentLanguage === "hi" ? "वास्तविक मार्ग की गणना की जा रही है…" : "Calculating route…"
+      currentLanguage === "hi" ? "वास्तविक मार्ग की गणना की जा रही है…" : "Calculating driving route…"
     );
-
-    const originPos = locationState.coords;
-    const originName =
-      currentLanguage === "hi"
-        ? "आपका वर्तमान स्थान"
-        : currentLanguage === "gu"
-        ? "તમારું વર્તમાન સ્થાન"
-        : "Your Current Location";
 
     const route = await calculateRouteOSRM(
       originPos,
@@ -905,8 +992,8 @@ export function SeniorNerAccessibilityView({
       setAvailableRoutes([]);
       const errMsg =
         currentLanguage === "hi"
-          ? "सड़क मार्ग अभी उपलब्ध नहीं है। कृपया दूसरा स्थान चुनें।"
-          : "Route calculation temporarily unavailable. No verified road path found in OpenStreetMap.";
+          ? "सड़क मार्ग अभी गणना नहीं हो सका। आप नीचे OpenStreetMap या Google Maps से दिशा-निर्देश खोल सकते हैं।"
+          : "Could not calculate an in-app road route right now. You can retry or open turn-by-turn directions in OpenStreetMap below.";
       setRouteError(errMsg);
       announceToUser(errMsg);
     }
@@ -1046,7 +1133,7 @@ export function SeniorNerAccessibilityView({
   }, [categoryResults]);
 
   return (
-    <div className="w-full max-w-[1280px] mx-auto px-3 sm:px-6 space-y-6 pb-20 select-none box-border">
+    <div className="w-full max-w-[1280px] mx-auto px-3 sm:px-6 space-y-6 pb-36 select-none box-border">
       {/* ============================================================ */}
       {/* 1. TOP HEADER & PRIVACY STATUS (Requirement 4)               */}
       {/* ============================================================ */}
@@ -1565,28 +1652,50 @@ export function SeniorNerAccessibilityView({
                   <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{locationSearchError}</span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => void executeLocationSearch(searchLocationQuery, false)}
-                    className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
+                    className="min-h-10 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     {currentLanguage === "hi" ? "पुनः प्रयास करें" : "Retry"}
                   </Button>
                   {searchLocationQuery.trim().length >= 2 && (
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                        searchLocationQuery.trim()
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-9 px-3 rounded-xl bg-white border border-rose-300 text-slate-900 font-bold text-xs inline-flex items-center gap-1 hover:bg-sky-50"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      Google Maps
-                    </a>
+                    <>
+                      <a
+                        href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(
+                          searchLocationQuery.trim()
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-10 px-3 rounded-xl bg-white border border-rose-300 text-slate-900 font-bold text-xs inline-flex items-center gap-1 hover:bg-sky-50"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        OpenStreetMap
+                      </a>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          searchLocationQuery.trim()
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-10 px-3 rounded-xl bg-white border border-rose-300 text-slate-900 font-bold text-xs inline-flex items-center gap-1 hover:bg-sky-50"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        Google Maps
+                      </a>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCopyLocationText(searchLocationQuery.trim(), "Search copied!")}
+                        className="min-h-10 rounded-xl bg-white border-rose-300 text-slate-900 font-bold text-xs cursor-pointer"
+                      >
+                        {copiedNotice || "Copy Name"}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1899,11 +2008,42 @@ export function SeniorNerAccessibilityView({
           })}
         </div>
 
-        {/* Distance Notice / Fallback Message (Requirement 3 & 17 Case C) */}
+        {/* Distance Notice / Honest Error State with Retry */}
         {helpSearchNotice && (
-          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-2">
-            <span className="text-base">ℹ️</span>
-            <span>{helpSearchNotice}</span>
+          <div
+            role={helpServicesStatus === "error" ? "alert" : "status"}
+            className={`p-3.5 rounded-2xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
+              helpServicesStatus === "error"
+                ? "bg-rose-50 dark:bg-rose-950/50 border-rose-300 text-rose-950 dark:text-rose-200"
+                : "bg-amber-50 dark:bg-amber-950/50 border-amber-300 text-amber-900 dark:text-amber-200"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-base">{helpServicesStatus === "error" ? "⚠️" : "ℹ️"}</span>
+              <span>{helpSearchNotice}</span>
+            </div>
+            {helpServicesStatus === "error" && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void loadNearbyServices(selectedSearchLocation, activeHelpCategory)}
+                  className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </Button>
+                <a
+                  href={buildOpenStreetMapUrl(selectedSearchLocation.latitude, selectedSearchLocation.longitude, 14)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-9 px-3 rounded-xl bg-white border border-rose-300 text-slate-900 font-bold text-xs inline-flex items-center gap-1"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  OpenStreetMap
+                </a>
+              </div>
+            )}
           </div>
         )}
 
@@ -2156,6 +2296,65 @@ export function SeniorNerAccessibilityView({
                 </div>
               </div>
 
+              {/* Turn-by-Turn Understandable Directions (Google Maps Style for Seniors) */}
+              {activeRoute.steps && activeRoute.steps.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-sky-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#0F243E] dark:text-sky-200">
+                      {currentLanguage === "hi"
+                        ? `चरण-दर-चरण रास्ता (${activeRoute.steps.length} मोड़)`
+                        : `Step-by-Step Directions (${activeRoute.steps.length} steps)`}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const firstFew = activeRoute.steps
+                          .slice(0, 6)
+                          .map((s, i) => `Step ${i + 1}: ${s.instruction}`)
+                          .join(". ");
+                        announceToUser(
+                          `Directions from ${activeRoute.originName} to ${activeRoute.destinationName}. ${firstFew}`
+                        );
+                      }}
+                      className="min-h-9 rounded-xl font-black text-xs border-sky-300 text-sky-800 gap-1.5 cursor-pointer"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {currentLanguage === "hi" ? "रास्ता सुनें" : "Read Directions"}
+                    </Button>
+                  </div>
+                  <ol className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {activeRoute.steps.slice(0, 12).map((step, sIdx) => {
+                      const distLabel =
+                        step.distanceMeters >= 1000
+                          ? `${(step.distanceMeters / 1000).toFixed(1)} km`
+                          : `${step.distanceMeters} m`;
+                      return (
+                        <li
+                          key={sIdx}
+                          className="flex items-start justify-between gap-3 rounded-xl bg-sky-50/70 dark:bg-slate-800/60 border border-sky-100 px-3 py-2 text-xs sm:text-sm"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-sky-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">
+                              {sIdx + 1}
+                            </span>
+                            <span className="font-bold text-[#0F243E] dark:text-slate-100 leading-snug">
+                              {step.instruction}
+                            </span>
+                          </div>
+                          {step.distanceMeters > 0 && (
+                            <span className="text-xs font-black text-sky-800 dark:text-sky-300 shrink-0 tabular-nums">
+                              {distLabel}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+
               <div className="text-[11px] text-muted-foreground">
                 Calculated with: {activeRoute.source}
               </div>
@@ -2171,14 +2370,29 @@ export function SeniorNerAccessibilityView({
               <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
                 {routeError}
               </p>
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button
                   size="sm"
                   onClick={() => handleCalculateRoute(selectedLocation)}
-                  className="h-8 px-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-black text-xs cursor-pointer"
+                  className="min-h-9 px-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-black text-xs cursor-pointer"
                 >
                   TRY AGAIN
                 </Button>
+                <a
+                  href={buildOpenStreetMapDirectionsUrl(
+                    { lat: selectedLocation.lat, lng: selectedLocation.lng },
+                    locationState.coords || {
+                      lat: selectedSearchLocation.latitude,
+                      lng: selectedSearchLocation.longitude,
+                    }
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-9 px-3 rounded-xl bg-white border border-amber-400 text-slate-900 font-black text-xs inline-flex items-center gap-1"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  OpenStreetMap Directions
+                </a>
                 <Button
                   size="sm"
                   variant="outline"
@@ -2186,7 +2400,7 @@ export function SeniorNerAccessibilityView({
                     setSelectedLocation(null);
                     setActiveRoute(null);
                   }}
-                  className="h-8 px-3 rounded-xl border-amber-400 text-amber-900 dark:text-amber-200 font-bold text-xs cursor-pointer"
+                  className="min-h-9 px-3 rounded-xl border-amber-400 text-amber-900 dark:text-amber-200 font-bold text-xs cursor-pointer"
                 >
                   CHANGE DESTINATION
                 </Button>
@@ -2194,34 +2408,41 @@ export function SeniorNerAccessibilityView({
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          {/* Action Buttons + Iframe-Safe Multi-App Navigation Handoff */}
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             {!activeRoute ? (
               <Button
                 size="lg"
                 onClick={() => handleCalculateRoute(selectedLocation)}
                 disabled={isCalculatingRoute}
-                className="flex-1 sm:flex-initial h-13 px-6 rounded-2xl font-black text-sm bg-primary hover:bg-primary/90 text-white cursor-pointer shadow-md gap-2"
+                className="flex-1 sm:flex-initial min-h-13 px-6 rounded-2xl font-black text-sm bg-primary hover:bg-primary/90 text-white cursor-pointer shadow-md gap-2"
               >
                 <Compass className="h-5 w-5" />
                 <span>{isCalculatingRoute ? "Calculating Route…" : "CALCULATE ROUTE"}</span>
               </Button>
             ) : (
-              <Button
-                size="lg"
-                onClick={handleStartNavigation}
-                className="flex-1 sm:flex-initial h-13 px-8 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-lg shadow-emerald-600/25 gap-2 animate-bounce-short"
+              <a
+                href={buildOpenStreetMapDirectionsUrl(
+                  { lat: selectedLocation.lat, lng: selectedLocation.lng },
+                  locationState.coords || {
+                    lat: selectedSearchLocation.latitude,
+                    lng: selectedSearchLocation.longitude,
+                  }
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 sm:flex-initial min-h-13 px-6 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/25 inline-flex items-center justify-center gap-2"
               >
                 <Navigation className="h-5 w-5 fill-white" />
-                <span>START NAVIGATION</span>
-              </Button>
+                <span>OPEN DIRECTIONS (OSM)</span>
+              </a>
             )}
 
             <Button
               size="lg"
               variant="outline"
               onClick={() => setSaveModalPlace(selectedLocation)}
-              className="h-13 px-5 rounded-2xl font-black text-xs gap-2 cursor-pointer border-amber-300 text-amber-800 hover:bg-amber-50"
+              className="min-h-13 px-5 rounded-2xl font-black text-xs gap-2 cursor-pointer border-amber-300 text-amber-800 hover:bg-amber-50"
             >
               <Bookmark className="h-4 w-4" />
               <span>Save Place</span>
@@ -2229,12 +2450,26 @@ export function SeniorNerAccessibilityView({
 
             <Button
               size="lg"
-              variant="ghost"
+              variant="outline"
               onClick={handleStartNavigation}
-              className="h-13 px-4 rounded-2xl font-bold text-xs gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              className="min-h-13 px-4 rounded-2xl font-bold text-xs gap-1.5 border-sky-200 text-sky-900 hover:bg-sky-50 cursor-pointer"
             >
               <ExternalLink className="h-4 w-4" />
-              <span>Open in Navigation App</span>
+              <span>Google Maps</span>
+            </Button>
+
+            <Button
+              size="lg"
+              variant="ghost"
+              onClick={() =>
+                void handleCopyLocationText(
+                  `${selectedLocation.name} (${selectedLocation.lat.toFixed(5)}, ${selectedLocation.lng.toFixed(5)}) — ${selectedLocation.address}`,
+                  "Copied address!"
+                )
+              }
+              className="min-h-13 px-4 rounded-2xl font-bold text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              {copiedNotice || "Copy Address"}
             </Button>
           </div>
         </div>
@@ -2259,7 +2494,7 @@ export function SeniorNerAccessibilityView({
                 </span>
               </div>
               <p className="text-xs font-semibold text-muted-foreground">
-                Verified meteorological observations for your current location in India
+                Live meteorological observations for {selectedSearchLocation.name}
               </p>
             </div>
           </div>
@@ -2267,15 +2502,37 @@ export function SeniorNerAccessibilityView({
           <div className="flex items-center gap-2 shrink-0">
             <Button
               size="sm"
-              variant="outline"
-              onClick={speakTravelAlert}
-              className="h-9 px-3.5 rounded-xl font-black text-xs text-sky-700 border-sky-300 hover:bg-sky-50 gap-1.5 cursor-pointer"
+              variant={isSpeakingWeather ? "default" : "outline"}
+              onClick={speakLiveWeather}
+              className={`min-h-10 px-4 rounded-xl font-black text-xs gap-1.5 cursor-pointer ${
+                isSpeakingWeather
+                  ? "bg-sky-600 hover:bg-sky-700 text-white animate-pulse"
+                  : "text-sky-700 border-sky-300 hover:bg-sky-50"
+              }`}
             >
               <Volume2 className="h-4 w-4" />
-              <span>Read Weather</span>
+              <span>{isSpeakingWeather ? "Speaking… (Stop)" : "Read Weather"}</span>
             </Button>
           </div>
         </div>
+
+        {/* Readable Spoken Weather Strip (visible even when device audio is muted) */}
+        {weatherSpokenBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-2xl bg-sky-100/70 dark:bg-sky-950/60 border border-sky-300 text-xs sm:text-sm font-bold text-[#0F243E] dark:text-sky-100 flex items-center justify-between gap-2"
+          >
+            <span>🔊 {weatherSpokenBanner}</span>
+            <button
+              type="button"
+              onClick={() => setWeatherSpokenBanner(null)}
+              className="text-xs font-black underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Real Weather Details Cards */}
         {liveWeather ? (
@@ -2303,11 +2560,28 @@ export function SeniorNerAccessibilityView({
               </div>
             </div>
           </div>
+        ) : isLoadingWeather ? (
+          <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200 text-center text-xs font-bold text-sky-900 flex items-center justify-center gap-2">
+            <RefreshCw className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
+            <span>Fetching live weather observations…</span>
+          </div>
         ) : (
-          <div className="p-4 rounded-2xl bg-muted/20 border border-dashed border-border text-center text-xs text-muted-foreground">
-            {locationState.coords
-              ? "Fetching live weather observations…"
-              : "Enable location to view real weather at your current position."}
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-center text-xs font-bold text-rose-900 flex flex-wrap items-center justify-center gap-3">
+            <span>{weatherError || "Live weather is temporarily unavailable."}</span>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                void loadWeatherForCoords(
+                  locationState.coords?.lat ?? selectedSearchLocation.latitude,
+                  locationState.coords?.lng ?? selectedSearchLocation.longitude
+                )
+              }
+              className="min-h-9 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer gap-1"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry Weather
+            </Button>
           </div>
         )}
 

@@ -28,6 +28,13 @@ import type {
   HelpServiceResult,
 } from "@/types/realSafetyMap";
 import { buildExactGoogleMapsUrl } from "./travelStore";
+import {
+  proxyLocationSearchFn,
+  proxyNearbyServicesFn,
+  proxyWeatherFn,
+  proxyRouteFn,
+  proxyReverseGeocodeFn,
+} from "../travelProxy.functions";
 
 // Default national center for India (Nagpur, Central India: 20.5937° N, 78.9629° E)
 export const DEFAULT_INDIA_CENTER: LatLng = {
@@ -386,12 +393,44 @@ async function searchLocationsOpenMeteo(cleanQ: string): Promise<SelectedSearchL
 }
 
 /**
+ * Generates clean phonetic/transliteration variants for Indian village/town names
+ * (e.g. "Nundasan" -> ["Nundasan", "Nandasan"]) so minor spelling differences still resolve.
+ */
+export function buildSearchQueryVariants(cleanQ: string): string[] {
+  const variants = [cleanQ];
+  const trimmed = cleanQ.trim();
+  if (trimmed.length >= 4 && !/\s/.test(trimmed)) {
+    const uToA = trimmed.replace(/u/gi, (m) => (m === "U" ? "A" : "a"));
+    if (uToA !== trimmed && !variants.includes(uToA)) variants.push(uToA);
+    const eeToI = trimmed.replace(/ee/gi, "i").replace(/oo/gi, "u");
+    if (eeToI !== trimmed && !variants.includes(eeToI)) variants.push(eeToI);
+  }
+  return variants.slice(0, 3);
+}
+
+function parseOpenMeteoItem(item: any, fallbackName: string): SelectedSearchLocation {
+  return {
+    name: String(item.name || fallbackName),
+    city: String(item.name || fallbackName),
+    state: String(item.admin1 || ""),
+    country: String(item.country || ""),
+    latitude: item.latitude,
+    longitude: item.longitude,
+    displayName: [item.name, item.admin2, item.admin1, item.country].filter(Boolean).join(", "),
+    placeId: String(item.id || ""),
+    categoryLabel: item.feature_code?.startsWith("PPL") ? "City / Village" : formatCategoryLabel(item.feature_code),
+    placeType: item.feature_code || "place",
+    source: "manual" as const,
+  };
+}
+
+/**
  * Worldwide 3-Provider Live Geocoding Engine (FREE, NO API Key):
+ * 0. Same-origin TanStack Server Proxy (`proxyLocationSearchFn`) — bypasses browser CORS,
+ *    preview iframe CSP restrictions, and Nominatim missing User-Agent blocks!
  * 1. Photon (Komoot OSM) — fast, CORS-friendly, searches villages, hospitals, stores, streets & global cities
  * 2. OpenStreetMap Nominatim — enriches or falls back for exact addresses, hamlets & POIs worldwide
  * 3. Open-Meteo Geocoding API — fast global city/town fallback if OSM providers are rate-limited
- *
- * Returns honest status/error reporting so failures are never silently swallowed.
  */
 export async function searchLocationsWithStatus(
   query: string,
@@ -413,53 +452,100 @@ export async function searchLocationsWithStatus(
     };
   }
 
+  const queryVariants = buildSearchQueryVariants(cleanQ);
+
+  // 0. Same-origin server proxy first when running in browser/preview iframe
+  if (typeof window !== "undefined") {
+    try {
+      const proxyRes = await proxyLocationSearchFn({
+        data: {
+          queries: queryVariants,
+          biasLat: bias?.lat,
+          biasLng: bias?.lng,
+        },
+      });
+      if (proxyRes && proxyRes.ok) {
+        const fromPhoton = (proxyRes.photonFeatures || [])
+          .map(parsePhotonFeature)
+          .filter((x): x is SelectedSearchLocation => Boolean(x));
+        const fromNom = (proxyRes.nominatimItems || [])
+          .filter((item: any) => Number.isFinite(parseFloat(item?.lat)) && Number.isFinite(parseFloat(item?.lon)))
+          .map(parseNominatimPlace);
+        const fromMeteo = (proxyRes.meteoResults || [])
+          .filter((item: any) => item && typeof item.latitude === "number" && typeof item.longitude === "number")
+          .map((item: any) => parseOpenMeteoItem(item, cleanQ));
+
+        const merged = deduplicateLocations([...fromPhoton, ...fromNom, ...fromMeteo]);
+        if (merged.length > 0) {
+          return {
+            status: "ok",
+            results: merged.slice(0, 10),
+            source:
+              fromPhoton.length > 0 && fromNom.length > 0
+                ? "live_merged"
+                : fromPhoton.length > 0
+                  ? "live_photon"
+                  : fromNom.length > 0
+                    ? "live_osm"
+                    : "live_openmeteo",
+          };
+        }
+        return { status: "empty", results: [], source: "live_photon" };
+      }
+    } catch (err) {
+      console.warn("[RealMap] Server proxy search unavailable, falling back to direct client search:", err);
+    }
+  }
+
   let collected: SelectedSearchLocation[] = [];
   let photonFailed = false;
   let osmFailed = false;
 
-  // Provider 1: Photon (Komoot OSM) — best for live typeahead of villages, hospitals, shops & global POIs
-  const photonResults = await searchLocationsPhoton(cleanQ, bias);
-  if (photonResults === null) {
-    photonFailed = true;
-  } else {
-    collected = deduplicateLocations([...collected, ...photonResults]);
-    if (collected.length >= 4) {
-      return { status: "ok", results: collected.slice(0, 10), source: "live_photon" };
-    }
-  }
-
-  // Provider 2: OpenStreetMap Nominatim worldwide (if Photon failed or returned < 4 results)
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-      cleanQ
-    )}&limit=10&addressdetails=1`;
-
-    const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 7500);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        const parsed = data
-          .filter((item: any) => Number.isFinite(parseFloat(item.lat)) && Number.isFinite(parseFloat(item.lon)))
-          .map(parseNominatimPlace);
-        const before = collected.length;
-        collected = deduplicateLocations([...collected, ...parsed]);
-        if (collected.length > 0 && before === 0 && photonFailed) {
-          return { status: "ok", results: collected.slice(0, 10), source: "live_osm" };
-        }
-        if (collected.length > 0) {
-          return {
-            status: "ok",
-            results: collected.slice(0, 10),
-            source: before > 0 && collected.length > before ? "live_merged" : "live_photon",
-          };
-        }
-      }
+  for (const variant of queryVariants) {
+    // Provider 1: Photon (Komoot OSM)
+    const photonResults = await searchLocationsPhoton(variant, bias);
+    if (photonResults === null) {
+      photonFailed = true;
     } else {
-      osmFailed = true;
+      collected = deduplicateLocations([...collected, ...photonResults]);
+      if (collected.length >= 4) {
+        return { status: "ok", results: collected.slice(0, 10), source: "live_photon" };
+      }
     }
-  } catch (err: unknown) {
-    osmFailed = true;
-    console.warn("[RealMap] searchLocationsWithStatus Nominatim failed:", err);
+
+    // Provider 2: OpenStreetMap Nominatim worldwide
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+        variant
+      )}&limit=10&addressdetails=1`;
+
+      const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 7500);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const parsed = data
+            .filter((item: any) => Number.isFinite(parseFloat(item.lat)) && Number.isFinite(parseFloat(item.lon)))
+            .map(parseNominatimPlace);
+          const before = collected.length;
+          collected = deduplicateLocations([...collected, ...parsed]);
+          if (collected.length > 0 && before === 0 && photonFailed) {
+            return { status: "ok", results: collected.slice(0, 10), source: "live_osm" };
+          }
+          if (collected.length > 0) {
+            return {
+              status: "ok",
+              results: collected.slice(0, 10),
+              source: before > 0 && collected.length > before ? "live_merged" : "live_photon",
+            };
+          }
+        }
+      } else {
+        osmFailed = true;
+      }
+    } catch (err: unknown) {
+      osmFailed = true;
+      console.warn("[RealMap] searchLocationsWithStatus Nominatim failed:", err);
+    }
   }
 
   // Provider 3: Open-Meteo Geocoding API worldwide (cities/towns fallback)
@@ -474,7 +560,7 @@ export async function searchLocationsWithStatus(
       status: "error",
       results: [],
       errorMessage:
-        "Could not reach live location search services right now. Tap Retry, open in Google Maps, or pick an offline city reference below.",
+        "Could not reach live location search services right now. Tap Retry, copy/open in Maps, or pick an offline reference below.",
       source: "live_osm",
     };
   }
@@ -505,13 +591,35 @@ export async function reverseGeocodeToLocation(
   lat: number,
   lng: number
 ): Promise<SelectedSearchLocation | null> {
+  if (typeof window !== "undefined") {
+    try {
+      const proxy = await proxyReverseGeocodeFn({ data: { lat, lng } });
+      if (proxy?.nominatimItem) {
+        const parsed = parseNominatimPlace(proxy.nominatimItem);
+        parsed.source = "gps";
+        return parsed;
+      }
+      if (proxy?.photonFeature) {
+        const parsed = parsePhotonFeature(proxy.photonFeature);
+        if (parsed) {
+          parsed.source = "gps";
+          return parsed;
+        }
+      }
+    } catch { /* fallback to direct fetch */ }
+  }
+
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`;
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: {
+          Accept: "application/json",
+        },
       },
-    });
+      7000
+    );
     if (!res.ok) return null;
     const item = await res.json();
     if (!item || !item.address) return null;
@@ -526,8 +634,28 @@ export async function reverseGeocodeToLocation(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Real Driving Route Calculation (OSRM Driving Engine)
+// 3. Real Driving Route Calculation (OSRM Driving Engine via Proxy + Timeout)
 // ---------------------------------------------------------------------------
+
+function formatReadableStepInstruction(step: any, destinationName: string): string {
+  if (step?.maneuver?.instruction) return String(step.maneuver.instruction);
+  const type = String(step?.maneuver?.type || "continue").replace(/_/g, " ");
+  const mod = String(step?.maneuver?.modifier || "").replace(/_/g, " ").trim();
+  const road = step?.name ? String(step.name).trim() : "";
+
+  if (type === "arrive") return `Arrive at ${destinationName}`;
+  if (type === "depart") return road ? `Start along ${road}` : "Start driving";
+  if (type === "roundabout" || type === "rotary") {
+    return road ? `At the roundabout, take the exit onto ${road}` : "Continue through the roundabout";
+  }
+  const dir = mod ? `${mod} ` : "";
+  if (type === "turn") return road ? `Turn ${dir}onto ${road}` : `Turn ${mod || "ahead"}`;
+  if (type === "new name" || type === "continue") {
+    return road ? `Continue ${mod === "straight" ? "straight " : dir}onto ${road}` : "Continue straight ahead";
+  }
+  const capType = type.charAt(0).toUpperCase() + type.slice(1);
+  return road ? `${capType} ${dir}onto ${road}` : `${capType} ${dir}`.trim();
+}
 
 export async function calculateRouteOSRM(
   origin: LatLng,
@@ -536,21 +664,38 @@ export async function calculateRouteOSRM(
   destinationName = "Destination"
 ): Promise<RealRouteResult | null> {
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+    let data: any = null;
 
-    const res = await fetch(url);
-    if (!res.ok) {
-      return null;
+    if (typeof window !== "undefined") {
+      try {
+        const proxyRes = await proxyRouteFn({
+          data: {
+            originLat: origin.lat,
+            originLng: origin.lng,
+            destLat: destination.lat,
+            destLng: destination.lng,
+          },
+        });
+        if (proxyRes?.ok && proxyRes.data) {
+          data = proxyRes.data;
+        }
+      } catch { /* fallback to direct OSRM */ }
     }
 
-    const data = await res.json();
-    if (!data.routes || data.routes.length === 0) {
+    if (!data) {
+      const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+      const res = await fetchWithTimeout(url, undefined, 8000);
+      if (!res.ok) return null;
+      data = await res.json();
+    }
+
+    if (!data?.routes || data.routes.length === 0) {
       return null;
     }
 
     const parseRouteItem = (route: any, index: number): RealRouteResult => {
       const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
-      const durationMin = Math.round(route.duration / 60);
+      const durationMin = Math.max(1, Math.round(route.duration / 60));
       const hours = Math.floor(durationMin / 60);
       const mins = durationMin % 60;
       const durationFormatted =
@@ -564,11 +709,9 @@ export async function calculateRouteOSRM(
       );
 
       const steps = (route.legs?.[0]?.steps || []).map((step: any) => ({
-        instruction:
-          step.maneuver?.instruction ||
-          `${step.maneuver?.type || "Proceed"} onto ${step.name || "road"}`,
-        distanceMeters: Math.round(step.distance),
-        durationSeconds: Math.round(step.duration),
+        instruction: formatReadableStepInstruction(step, destinationName),
+        distanceMeters: Math.round(step.distance || 0),
+        durationSeconds: Math.round(step.duration || 0),
         name: step.name || "Road",
       }));
 
@@ -661,19 +804,29 @@ export async function fetchLiveWeatherOpenMeteo(
   lng: number
 ): Promise<RealWeatherResult | null> {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(
-      4
-    )}&longitude=${lng.toFixed(
-      4
-    )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=auto`;
-
-    const res = await fetch(url);
-    if (!res.ok) {
-      return null;
+    let data: any = null;
+    if (typeof window !== "undefined") {
+      try {
+        const proxy = await proxyWeatherFn({ data: { lat, lng } });
+        if (proxy?.ok && proxy.data) data = proxy.data;
+      } catch { /* fallback to direct fetch */ }
     }
 
-    const data = await res.json();
-    const curr = data.current;
+    if (!data) {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(
+        4
+      )}&longitude=${lng.toFixed(
+        4
+      )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=auto`;
+
+      const res = await fetchWithTimeout(url, undefined, 7000);
+      if (!res.ok) {
+        return null;
+      }
+      data = await res.json();
+    }
+
+    const curr = data?.current;
     if (!curr) return null;
 
     const weatherCode = curr.weather_code ?? 0;
@@ -958,6 +1111,7 @@ export async function searchNearbyHelpServices(
   location: SelectedSearchLocation,
   category: "hospital" | "pharmacy" | "emergency" | "doctor" | "elder_care"
 ): Promise<{
+  status: "ok" | "empty" | "error";
   results: HelpServiceResult[];
   searchRadiusKm: number;
   isDistantFallback: boolean;
@@ -969,41 +1123,88 @@ export async function searchNearbyHelpServices(
   const cacheKey = `help-${lat.toFixed(3)},${lng.toFixed(3)}-${category}`;
 
   const cached = nearbyHelpCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return cached.data;
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS && cached.data.results.length > 0) {
+    return { status: "ok", ...cached.data };
   }
 
   try {
-    const fetchPOIs = async (delta: number) => {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-        meta.query
-      )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=25&addressdetails=1`;
-      const res = await fetchWithTimeout(url, {
-        headers: {
-          Accept: "application/json",
-        },
-      }, 7500);
-      if (!res.ok) return [];
-      const json = await res.json();
-      return Array.isArray(json) ? json : [];
-    };
+    let items: any[] = [];
+    let photonFeatures: any[] = [];
+    let providerSucceeded = false;
 
-    // Primary: ~10 km radius (delta 0.10)
-    let items = await fetchPOIs(0.10);
-
-    // If fewer than 3 items, expand to ~25 km radius (delta 0.25)
-    if (items.length < 3) {
-      const secondary = await fetchPOIs(0.25);
-      const seen = new Set(items.map((i: any) => i.place_id));
-      for (const item of secondary) {
-        if (!seen.has(item.place_id)) {
-          items.push(item);
-          seen.add(item.place_id);
+    if (typeof window !== "undefined") {
+      try {
+        const proxy = await proxyNearbyServicesFn({
+          data: { query: meta.query, lat, lng },
+        });
+        if (proxy?.ok) {
+          providerSucceeded = true;
+          items = Array.isArray(proxy.nominatimItems) ? proxy.nominatimItems : [];
+          photonFeatures = Array.isArray(proxy.photonFeatures) ? proxy.photonFeatures : [];
         }
+      } catch { /* fallback to direct client calls */ }
+    }
+
+    if (!providerSucceeded) {
+      const fetchPOIs = async (delta: number) => {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+          meta.query
+        )}&bounded=1&viewbox=${lng - delta},${lat + delta},${lng + delta},${lat - delta}&limit=25&addressdetails=1`;
+        const res = await fetchWithTimeout(
+          url,
+          { headers: { Accept: "application/json" } },
+          7000
+        );
+        if (!res.ok) return null;
+        const json = await res.json();
+        return Array.isArray(json) ? json : [];
+      };
+
+      const primary = await fetchPOIs(0.12);
+      if (primary !== null) {
+        providerSucceeded = true;
+        items = primary;
+      }
+      if (items.length < 3) {
+        const secondary = await fetchPOIs(0.25);
+        if (secondary !== null) {
+          providerSucceeded = true;
+          const seen = new Set(items.map((i: any) => i.place_id));
+          for (const item of secondary) {
+            if (!seen.has(item.place_id)) {
+              items.push(item);
+              seen.add(item.place_id);
+            }
+          }
+        }
+      }
+
+      if (items.length < 3) {
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+          meta.query
+        )}&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&location_bias_scale=0.05&limit=20`;
+        try {
+          const pRes = await fetchWithTimeout(photonUrl, { headers: { Accept: "application/json" } }, 7000);
+          if (pRes.ok) {
+            providerSucceeded = true;
+            const pJson = await pRes.json();
+            if (Array.isArray(pJson?.features)) photonFeatures = pJson.features;
+          }
+        } catch { /* ignore */ }
       }
     }
 
-    const allMapped: HelpServiceResult[] = items
+    if (!providerSucceeded) {
+      return {
+        status: "error",
+        results: [],
+        searchRadiusKm: 25,
+        isDistantFallback: false,
+        message: "Could not reach nearby facilities services right now. Tap Retry below.",
+      };
+    }
+
+    const fromNominatim: HelpServiceResult[] = items
       .map((item: any) => {
         const itemLat = parseFloat(item.lat);
         const itemLng = parseFloat(item.lon);
@@ -1017,6 +1218,7 @@ export async function searchNearbyHelpServices(
           lng: itemLng,
           city: location.city,
           state: location.state,
+          country: location.country,
           placeId: String(item.place_id || ""),
         });
 
@@ -1039,10 +1241,50 @@ export async function searchNearbyHelpServices(
       })
       .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
 
-    // Sort strictly by distance ascending (Requirement 4)
+    const fromPhoton: HelpServiceResult[] = photonFeatures
+      .map(parsePhotonFeature)
+      .filter((p): p is SelectedSearchLocation => Boolean(p))
+      .map((p, idx) => {
+        const distKm = calculateDistanceKm({ lat, lng }, { lat: p.latitude, lng: p.longitude });
+        return {
+          id: p.placeId || `photon-svc-${idx}`,
+          name: p.name,
+          type: category,
+          categoryLabel: meta.label,
+          address: p.displayName,
+          city: p.city || location.city,
+          state: p.state || location.state,
+          lat: p.latitude,
+          lng: p.longitude,
+          distanceKm: distKm,
+          phone: null,
+          googleMapsUrl: buildExactGoogleMapsUrl({
+            name: p.name,
+            address: p.displayName,
+            lat: p.latitude,
+            lng: p.longitude,
+            city: p.city || location.city,
+            state: p.state || location.state,
+            country: p.country || location.country,
+          }),
+          isOpen24Hours: false,
+          source: "Photon • OpenStreetMap Facilities",
+        };
+      });
+
+    // Merge & deduplicate by name + coords
+    const seenSvc = new Set<string>();
+    const allMapped: HelpServiceResult[] = [];
+    for (const svc of [...fromNominatim, ...fromPhoton]) {
+      const k = `${svc.name.toLowerCase()}|${svc.lat.toFixed(3)}|${svc.lng.toFixed(3)}`;
+      if (seenSvc.has(k)) continue;
+      seenSvc.add(k);
+      allMapped.push(svc);
+    }
+
+    // Sort strictly by distance ascending
     allMapped.sort((a, b) => a.distanceKm - b.distanceKm);
 
-    // 1. Primary radius: 0–10 km
     const within10km = allMapped.filter((r) => r.distanceKm <= 10.0);
     if (within10km.length >= 3) {
       const out = {
@@ -1052,10 +1294,9 @@ export async function searchNearbyHelpServices(
         message: `Showing ${within10km.length} ${meta.label.toLowerCase()} locations within 10 km of ${location.name}.`,
       };
       nearbyHelpCache.set(cacheKey, { timestamp: Date.now(), data: out });
-      return out;
+      return { status: "ok", ...out };
     }
 
-    // 2. Secondary radius: 10–25 km
     const within25km = allMapped.filter((r) => r.distanceKm <= 25.0);
     if (within25km.length > 0) {
       const notice =
@@ -1069,35 +1310,36 @@ export async function searchNearbyHelpServices(
         message: notice,
       };
       nearbyHelpCache.set(cacheKey, { timestamp: Date.now(), data: out });
-      return out;
+      return { status: "ok", ...out };
     }
 
-    // 3. Fallback: closest available options (Requirement 3)
     if (allMapped.length > 0) {
-      const closest = allMapped.slice(0, 5);
+      const closest = allMapped.slice(0, 6);
       const out = {
         results: closest,
         searchRadiusKm: Math.ceil(closest[closest.length - 1].distanceKm),
         isDistantFallback: true,
-        message: "No nearby results found. Showing the closest available options.",
+        message: `Showing the ${closest.length} closest available ${meta.label.toLowerCase()} options near ${location.name}.`,
       };
       nearbyHelpCache.set(cacheKey, { timestamp: Date.now(), data: out });
-      return out;
+      return { status: "ok", ...out };
     }
 
     return {
+      status: "empty",
       results: [],
       searchRadiusKm: 25,
       isDistantFallback: false,
-      message: `No ${meta.label.toLowerCase()} locations found near ${location.name}.`,
+      message: `No ${meta.label.toLowerCase()} locations mapped within 25 km of ${location.name}.`,
     };
   } catch (err) {
     console.warn("[RealMap] searchNearbyHelpServices failed:", err);
     return {
+      status: "error",
       results: [],
       searchRadiusKm: 10,
       isDistantFallback: false,
-      message: "We couldn't load nearby locations right now. Please check your internet connection and try again.",
+      message: "We couldn't load nearby locations right now. Tap Retry below.",
     };
   }
 }

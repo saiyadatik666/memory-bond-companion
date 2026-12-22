@@ -184,8 +184,7 @@ export function getExternalNavigationUrl(
 
 /**
  * Constructs an exact, unambiguous Google Maps search/view URL
- * Preserves full contextual information (Name, City, State, Country, and Lat/Lng)
- * to prevent Google Maps from redirecting to another similarly-named location.
+ * Preserves full contextual information (Name, City, State, Country, or Lat/Lng).
  */
 export function buildExactGoogleMapsUrl(result: {
   name: string;
@@ -194,14 +193,31 @@ export function buildExactGoogleMapsUrl(result: {
   lng: number;
   city?: string;
   state?: string;
+  country?: string;
   placeId?: string;
 }): string {
-  const cityState = [result.city, result.state, "India"].filter(Boolean).join(", ");
-  const queryText = result.name.toLowerCase().includes(result.city?.toLowerCase() || "")
-    ? `${result.name}, ${result.state || "India"}`
-    : `${result.name}, ${cityState}`;
-
+  const locationParts = [result.name, result.city, result.state, result.country]
+    .filter((p): p is string => Boolean(p && p.trim()))
+    .filter((p, idx, arr) => arr.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
+  const queryText = locationParts.length > 0 ? locationParts.join(", ") : `${result.lat},${result.lng}`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`;
+}
+
+/**
+ * OpenStreetMap web fallback URL (works reliably even when Google Maps is blocked by iframe headers).
+ */
+export function buildOpenStreetMapUrl(lat: number, lng: number, zoom = 15): string {
+  return `https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lng.toFixed(5)}#map=${zoom}/${lat.toFixed(5)}/${lng.toFixed(5)}`;
+}
+
+export function buildOpenStreetMapDirectionsUrl(
+  destination: LatLng,
+  origin?: LatLng | null
+): string {
+  if (origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
+    return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.lat.toFixed(5)}%2C${origin.lng.toFixed(5)}%3B${destination.lat.toFixed(5)}%2C${destination.lng.toFixed(5)}`;
+  }
+  return buildOpenStreetMapUrl(destination.lat, destination.lng, 15);
 }
 
 /**

@@ -65,12 +65,14 @@ export function VoiceAssistantModal({
   store,
   onNavigate,
   activeTab,
+  initialQuery,
 }: {
   isOpen: boolean;
   onClose: () => void;
   store: MemoryBondStore;
   onNavigate?: (tab: string) => void;
   activeTab?: string;
+  initialQuery?: string | null;
 }) {
   const { lang, speechLocale, setLang } = useI18n();
   const isHi = lang === "hi";
@@ -142,7 +144,17 @@ export function VoiceAssistantModal({
       setErrorMessage(null);
       setLastCreatedReminder(null);
       setLastResponseText("");
-      setAiStatusNote(null);
+      if (initialQuery && initialQuery.trim()) {
+        const cleanQ = initialQuery.trim();
+        setInputDraft(cleanQ);
+        setAiStatusNote(
+          isHi
+            ? `"${cleanQ}" के लिए कोई ऐप पेज नहीं मिला — आप नीचे Voice AI से पूछ सकते हैं या भेजें दबाएँ।`
+            : `No app page matched "${cleanQ}". Ask Voice AI below or tap Send.`
+        );
+      } else {
+        setAiStatusNote(null);
+      }
       lastActionCompletedRef.current = false;
       // Do NOT auto-start listening or prompt mic/notification permissions here.
     } else {
