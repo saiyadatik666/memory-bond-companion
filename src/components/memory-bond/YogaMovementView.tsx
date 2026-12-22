@@ -24,15 +24,20 @@ import { Textarea } from "@/components/ui/textarea";
 import type { MemoryBondStore, YogaExercise } from "@/lib/memoryBondStore";
 import { getLocalDateKey } from "@/lib/careLogic";
 import {
-  FITNESS_CATEGORIES,
-  FITNESS_LIBRARY,
   getWeeklyPracticeSummary,
   loadFitnessProgress,
   saveFitnessProgress,
   type FitnessActivity,
   type FitnessCategory,
   type FitnessProgressState,
+  FITNESS_CATEGORIES,
+  FITNESS_LIBRARY,
 } from "@/lib/fitnessLibrary";
+import {
+  playNotificationSong,
+  requestNotificationPermission,
+  sendDeviceNotification,
+} from "@/lib/notificationService";
 import { PoseVisual } from "./fitness/PoseVisual";
 import { FitnessVideoModal } from "./fitness/FitnessVideoModal";
 import { FitnessStepModal } from "./fitness/FitnessStepModal";
@@ -372,9 +377,32 @@ export function YogaMovementView({ store }: { store: MemoryBondStore }) {
                 className="min-h-10 rounded-full border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-black text-xs gap-1.5 cursor-pointer"
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                {isHi ? "जहाँ छोड़ा था वहाँ से" : "Continue:"} {getActivityTitle(lastActivity).split(" ")[0]}
+                {isHi ? "जारी रखें:" : "Continue:"} {getActivityTitle(lastActivity)}
               </Button>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                await requestNotificationPermission();
+                playNotificationSong("yoga", "morning_flute");
+                sendDeviceNotification(
+                  isHi ? "योग अलर्ट तैयार है!" : "Yoga Reminder Active!",
+                  {
+                    body: isHi
+                      ? "हर रोज़ आपके योग के समय ऐसी ही शांत बांसुरी की धुन के साथ मोबाइल नोटिफिकेशन आएगा।"
+                      : "Daily Yoga reminders will alert your phone with this calm morning flute melody.",
+                    icon: "/images/yoga/surya_step1.jpg",
+                    soundChime: false,
+                  }
+                );
+              }}
+              className="min-h-10 rounded-full border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-950 font-black text-xs gap-1.5 cursor-pointer"
+            >
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {isHi ? "योग अलर्ट व धुन टेस्ट" : "Yoga Alert & Song"}
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -668,13 +696,46 @@ export function YogaMovementView({ store }: { store: MemoryBondStore }) {
                   </button>
                 </div>
 
-                {/* 6. Daily Completion Progress Bar + Compact Safety Note */}
-                <div className="space-y-1.5 pt-1 border-t border-emerald-100/80">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#486581]">
+                {/* 6. Quick +1 Done / Reset & Daily Completion Progress Bar */}
+                <div className="space-y-2 pt-1 border-t border-emerald-100/80">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#486581]">
                     <span>{isHi ? "आज की प्रगति" : "Daily progress"}</span>
-                    <span className="font-black text-[#0F243E]">
-                      {doneReps} / {act.targetCount} {formatUnit(act.unit)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-[#0F243E]">
+                        {doneReps} / {act.targetCount} {formatUnit(act.unit)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCompletePractice(act, 1, 1)}
+                        disabled={isCompleteToday}
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border cursor-pointer ${
+                          isCompleteToday
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                            : "bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-300"
+                        }`}
+                      >
+                        {isCompleteToday ? (isHi ? "✓ पूर्ण" : "✓ Done") : "+1"}
+                      </button>
+                      {doneReps > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matched = (store.yogaExercises || []).find((ex) => ex.id === act.id);
+                            if (matched) store.resetYogaExerciseToday(matched.id);
+                            persistProgress({
+                              ...progress,
+                              history: progress.history.filter(
+                                (h) => !(h.activityId === act.id && h.dateKey === todayKey)
+                              ),
+                            });
+                          }}
+                          aria-label={isHi ? "आज की गिनती रीसेट करें" : "Reset today's count"}
+                          className="p-1 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="w-full h-2 rounded-full bg-emerald-100 overflow-hidden">
                     <div

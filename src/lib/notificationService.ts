@@ -106,38 +106,183 @@ export function dispatchMedicineAlertEvent(detail: MedicineAlertEventDetail) {
 }
 
 /**
- * Play a soothing, harmonic 3-tone chime for seniors using Web Audio API
+ * Notification song / chime presets — distinct melodies so Memory Bond alerts
+ * sound warm and unmistakable compared to standard phone SMS/WhatsApp beeps.
  */
-export function playNotificationChime() {
+export type NotificationSoundPreset =
+  | "auto"          // Medicine -> Temple Bell, Yoga -> Morning Flute, Urgent -> Urgent Pulse
+  | "temple_bell"   // Warm resonant brass temple bell melody
+  | "morning_flute" // Calm pentatonic morning flute melody
+  | "gentle_chime"  // Soft music-box arpeggio
+  | "urgent_pulse"; // Clear double attention chime
+
+export type NotificationSoundKind = "medicine" | "yoga" | "general" | "urgent";
+
+const SOUND_PRESET_KEY = "mb_notification_sound_preset";
+let sharedAudioCtx: AudioContext | null = null;
+let audioUnlockWired = false;
+
+function getOrCreateAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Unlocks Web Audio on the user's first tap/click so scheduled medicine & yoga
+ * notification songs play reliably even when triggered by background timers.
+ */
+export function initAudioUnlockListener(): void {
+  if (typeof window === "undefined" || audioUnlockWired) return;
+  audioUnlockWired = true;
+  const unlock = () => {
+    const ctx = getOrCreateAudioContext();
+    if (ctx && ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock, { passive: true });
+}
+
+export function getNotificationSoundPreset(): NotificationSoundPreset {
+  if (typeof window === "undefined") return "auto";
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const saved = localStorage.getItem(SOUND_PRESET_KEY);
+    if (
+      saved === "auto" ||
+      saved === "temple_bell" ||
+      saved === "morning_flute" ||
+      saved === "gentle_chime" ||
+      saved === "urgent_pulse"
+    ) {
+      return saved;
+    }
+  } catch { /* ignore */ }
+  return "auto";
+}
 
+export function setNotificationSoundPreset(preset: NotificationSoundPreset): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(SOUND_PRESET_KEY, preset);
+  } catch { /* ignore */ }
+}
+
+/**
+ * Resolves which melody to play based on user preset & alert category.
+ */
+export function resolveNotificationMelody(
+  kind: NotificationSoundKind = "general",
+  overridePreset?: NotificationSoundPreset,
+): Exclude<NotificationSoundPreset, "auto"> {
+  const preset = overridePreset ?? getNotificationSoundPreset();
+  if (preset !== "auto") return preset;
+  if (kind === "medicine") return "temple_bell";
+  if (kind === "yoga") return "morning_flute";
+  if (kind === "urgent") return "urgent_pulse";
+  return "gentle_chime";
+}
+
+/**
+ * Plays a distinct, custom multi-note Web Audio melody ("song") for Medicine, Yoga, or Urgent reminders.
+ */
+export function playNotificationSong(
+  kind: NotificationSoundKind = "general",
+  overridePreset?: NotificationSoundPreset,
+): void {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    const melody = resolveNotificationMelody(kind, overridePreset);
     const now = ctx.currentTime;
-    const tones = [523.25, 659.25, 783.99]; // C5, E5, G5 major triad
 
-    tones.forEach((freq, idx) => {
+    const specs: Record<
+      Exclude<NotificationSoundPreset, "auto">,
+      { notes: number[]; stepSec: number; decaySec: number; type: OscillatorType; volume: number; harmonicRatio?: number }
+    > = {
+      temple_bell: {
+        // Warm Temple Bell arpeggio (G4, B4, D5, G5, D5, G5)
+        notes: [392.0, 493.88, 587.33, 783.99, 587.33, 783.99],
+        stepSec: 0.2,
+        decaySec: 0.95,
+        type: "sine",
+        volume: 0.22,
+        harmonicRatio: 2.0,
+      },
+      morning_flute: {
+        // Calm Pentatonic Morning Flute (C5, D5, E5, G5, A5, G5)
+        notes: [523.25, 587.33, 659.25, 783.99, 880.0, 783.99],
+        stepSec: 0.22,
+        decaySec: 0.85,
+        type: "triangle",
+        volume: 0.18,
+      },
+      gentle_chime: {
+        notes: [523.25, 659.25, 783.99, 1046.5, 783.99],
+        stepSec: 0.17,
+        decaySec: 0.7,
+        type: "sine",
+        volume: 0.2,
+      },
+      urgent_pulse: {
+        notes: [880.0, 659.25, 880.0, 659.25, 987.77],
+        stepSec: 0.16,
+        decaySec: 0.55,
+        type: "triangle",
+        volume: 0.24,
+      },
+    };
+
+    const cfg = specs[melody];
+    cfg.notes.forEach((freq, idx) => {
+      const start = now + idx * cfg.stepSec;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      osc.type = cfg.type;
+      osc.frequency.setValueAtTime(freq, start);
 
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.15);
-
-      gain.gain.setValueAtTime(0, now + idx * 0.15);
-      gain.gain.linearRampToValueAtTime(0.2, now + idx * 0.15 + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.15 + 0.6);
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(cfg.volume, start + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + cfg.decaySec);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + cfg.decaySec + 0.05);
 
-      osc.start(now + idx * 0.15);
-      osc.stop(now + idx * 0.15 + 0.7);
+      if (cfg.harmonicRatio) {
+        const overtone = ctx.createOscillator();
+        const oGain = ctx.createGain();
+        overtone.type = "sine";
+        overtone.frequency.setValueAtTime(freq * cfg.harmonicRatio, start);
+        oGain.gain.setValueAtTime(0, start);
+        oGain.gain.linearRampToValueAtTime(cfg.volume * 0.28, start + 0.03);
+        oGain.gain.exponentialRampToValueAtTime(0.001, start + cfg.decaySec * 0.65);
+        overtone.connect(oGain);
+        oGain.connect(ctx.destination);
+        overtone.start(start);
+        overtone.stop(start + cfg.decaySec + 0.05);
+      }
     });
   } catch (err) {
-    console.debug("[NotificationService] Audio chime failed or restricted by autoplay policy:", err);
+    console.debug("[NotificationService] Audio song failed or restricted by autoplay policy:", err);
   }
+}
+
+/**
+ * Play a soothing, harmonic chime for seniors using Web Audio API
+ */
+export function playNotificationChime() {
+  playNotificationSong("general");
 }
 
 /**
@@ -161,7 +306,9 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 /**
- * Dispatch real native device notification outside browser tab (supports medicine photo icon)
+ * Dispatch real native mobile/desktop notification outside browser tab.
+ * Uses ServiceWorkerRegistration.showNotification() when available (required on Android/mobile PWAs!)
+ * and falls back cleanly to new Notification() on desktop, plus plays custom category song.
  */
 export function sendDeviceNotification(
   title: string,
@@ -171,11 +318,12 @@ export function sendDeviceNotification(
     icon?: string;
     badge?: string;
     soundChime?: boolean;
+    soundKind?: NotificationSoundKind;
     data?: Record<string, unknown>;
   }
 ): boolean {
   if (options?.soundChime !== false) {
-    playNotificationChime();
+    playNotificationSong(options?.soundKind || "general");
   }
 
   if (typeof window === "undefined" || !("Notification" in window)) {
@@ -186,19 +334,39 @@ export function sendDeviceNotification(
     return false;
   }
 
-  try {
-    const notif = new Notification(title, {
-      body: options?.body || "Memory Bond Reminder",
-      icon: options?.icon || "/favicon.ico",
-      tag: options?.tag,
-      data: options?.data,
-    });
+  const notifOptions: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
+    body: options?.body || "Memory Bond Reminder",
+    icon: options?.icon || "/images/brand/logo_app_icon.png",
+    badge: options?.badge || "/images/brand/logo_app_icon.png",
+    tag: options?.tag,
+    requireInteraction: true,
+    renotify: Boolean(options?.tag),
+    vibrate: [240, 120, 240, 120, 360],
+    data: options?.data,
+  };
 
+  // Mobile Android Chrome requires ServiceWorkerRegistration.showNotification()
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    void navigator.serviceWorker.ready
+      .then((reg) => reg.showNotification(title, notifOptions))
+      .catch(() => {
+        try {
+          const n = new Notification(title, notifOptions);
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        } catch { /* ignore */ }
+      });
+    return true;
+  }
+
+  try {
+    const notif = new Notification(title, notifOptions);
     notif.onclick = () => {
       window.focus();
       notif.close();
     };
-
     return true;
   } catch (err) {
     console.debug("[NotificationService] Device notification error:", err);
@@ -248,12 +416,13 @@ export function checkScheduledReminders(store: MemoryBondStore) {
         const seniorTitle = `Upcoming in ${minsLeft} min: ${med.name}`;
         const seniorBody = `Prepare ${qty}${visualDesc ? ` (${visualDesc})` : ""} for ${schedTime}. Reference photo attached.`;
 
-        // Senior pre-reminder with photo
+        // Senior pre-reminder with photo + custom Medicine Temple Bell song
         sendDeviceNotification(seniorTitle, {
           body: seniorBody,
           icon: iconPhoto,
           tag: `med-pre-${med.id}-${schedMins}`,
           soundChime: true,
+          soundKind: "medicine",
         });
 
         store.addNotification({
@@ -294,6 +463,7 @@ export function checkScheduledReminders(store: MemoryBondStore) {
           icon: iconPhoto,
           tag: `med-due-${med.id}-${schedMins}`,
           soundChime: true,
+          soundKind: "medicine",
         });
 
         store.addNotification({
@@ -322,6 +492,7 @@ export function checkScheduledReminders(store: MemoryBondStore) {
           icon: iconPhoto,
           tag: `med-overdue-${med.id}-${schedMins}`,
           soundChime: true,
+          soundKind: "urgent",
         });
 
         store.addNotification({
@@ -482,6 +653,43 @@ export function checkScheduledReminders(store: MemoryBondStore) {
           action_url: "/?tab=medicines",
         });
       }
+    }
+  });
+
+  // 5. Daily Yoga & Gentle Exercise Scheduled Reminders (Mobile Notification + Morning Flute Song)
+  (store.yogaExercises || []).forEach((ex) => {
+    const doneToday = ex.completed_date === todayDateStr && (ex.completed_count || 0) >= ex.target_count;
+    if (doneToday) return;
+    const yogaMins = parseScheduleTimeToMinutes(ex.preferred_time || "");
+    if (yogaMins === null) return;
+
+    const delta = nowMinutes - yogaMins;
+    if (delta >= 0 && delta <= 15) {
+      const alertKey = `yoga_${ex.id}_${todayDateStr}_${yogaMins}`;
+      if (fired.has(alertKey)) return;
+      markKeyFired(todayDateStr, alertKey);
+
+      const isHi = store.profile.language === "hi";
+      const exTitle = isHi ? ex.name_hi || ex.name : ex.name;
+      const title = isHi ? `योग और अभ्यास का समय: ${exTitle}` : `Yoga & Exercise Time: ${exTitle}`;
+      const body = isHi
+        ? `${ex.preferred_time} का अभ्यास तैयार है — ${ex.target_count} ${ex.unit}। अपने आराम से करें।`
+        : `Scheduled for ${ex.preferred_time} (${ex.target_count} ${ex.unit}). Open Learn & Practice when ready.`;
+
+      sendDeviceNotification(title, {
+        body,
+        icon: "/images/yoga/surya_step1.jpg",
+        tag: `yoga-${ex.id}-${yogaMins}`,
+        soundChime: true,
+        soundKind: "yoga",
+      });
+
+      store.addNotification({
+        title,
+        body,
+        category: "general",
+        action_url: "/?tab=yoga",
+      });
     }
   });
 }

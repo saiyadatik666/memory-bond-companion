@@ -29,7 +29,7 @@ import { LoginScreen } from "./LoginScreen";
 import { SeniorNerAccessibilityView } from "./ner/SeniorNerAccessibilityView";
 import { CaregiverNerAccessibilityView } from "./ner/CaregiverNerAccessibilityView";
 import { supabase } from "@/integrations/supabase/client";
-import { checkScheduledReminders, requestNotificationPermission } from "@/lib/notificationService";
+import { checkScheduledReminders, initAudioUnlockListener, requestNotificationPermission } from "@/lib/notificationService";
 import {
   isTabAuthorized,
   getDefaultTabForRole,
@@ -262,6 +262,7 @@ export function MemoryBondApp() {
   useEffect(() => {
     let interval: number | undefined;
     try {
+      initAudioUnlockListener();
       requestNotificationPermission();
       checkScheduledReminders(storeRef.current);
       interval = window.setInterval(() => {

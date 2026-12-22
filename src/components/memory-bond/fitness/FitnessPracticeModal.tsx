@@ -4,6 +4,7 @@ import {
   Pause,
   RotateCcw,
   SkipForward,
+  SkipBack,
   CheckCircle2,
   Square,
   Volume2,
@@ -35,10 +36,12 @@ export function FitnessPracticeModal({
 }) {
   const { lang } = useI18n();
   const isHi = lang === "hi";
+  const isGu = lang === "gu";
 
   const [stepIdx, setStepIdx] = useState(0);
   const [reps, setReps] = useState(0);
   const [timerOn, setTimerOn] = useState(false); // Optional — OFF by default!
+  const [autoVoice, setAutoVoice] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(30);
   const [restSeconds, setRestSeconds] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -47,16 +50,32 @@ export function FitnessPracticeModal({
   const step = activity.steps[stepIdx % activity.steps.length]!;
   const upcomingStep = activity.steps[(stepIdx + 1) % activity.steps.length];
 
-  const speakCurrent = () => {
+  const speakStep = (targetStep: typeof step) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.resume();
+    } catch { /* ignore */ }
     const u = new SpeechSynthesisUtterance(
-      isHi ? `${step.titleHi}। ${step.instructionHi}` : `${step.title}. ${step.instruction}`,
+      isHi
+        ? `${targetStep.titleHi}। ${targetStep.instructionHi}`
+        : isGu
+          ? `${targetStep.titleGu}. ${targetStep.instructionGu}`
+          : `${targetStep.title}. ${targetStep.instruction}`,
     );
-    u.lang = isHi ? "hi-IN" : "en-IN";
-    u.rate = 0.85;
+    u.lang = isHi ? "hi-IN" : isGu ? "gu-IN" : "en-IN";
+    u.rate = 0.92;
     window.speechSynthesis.speak(u);
   };
+
+  const speakCurrent = () => speakStep(step);
+
+  useEffect(() => {
+    if (autoVoice) {
+      speakStep(step);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepIdx, autoVoice]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -108,7 +127,18 @@ export function FitnessPracticeModal({
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAutoVoice((v) => !v)}
+            aria-pressed={autoVoice}
+            className={`min-h-10 px-3 rounded-xl text-xs font-black border inline-flex items-center gap-1 cursor-pointer ${
+              autoVoice ? "bg-emerald-600 text-white border-emerald-600" : "bg-emerald-50 border-emerald-300 text-emerald-900"
+            }`}
+          >
+            <Volume2 className="h-4 w-4" aria-hidden="true" />
+            {autoVoice ? (isHi ? "ऑटो आवाज़ चालू" : "Auto-Voice On") : (isHi ? "ऑटो आवाज़" : "Auto-Voice")}
+          </button>
           <button
             type="button"
             onClick={() => setTimerOn((v) => !v)}
@@ -206,15 +236,18 @@ export function FitnessPracticeModal({
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center justify-center gap-2.5 pb-6">
+          <Button type="button" variant="outline" onClick={() => setStepIdx((i) => (i - 1 + activity.steps.length) % activity.steps.length)} className="min-h-12 px-4 rounded-2xl bg-white font-bold gap-1.5 cursor-pointer">
+            <SkipBack className="h-4 w-4" /> {isHi ? "पिछला कदम" : "Prev Step"}
+          </Button>
           <Button type="button" variant="outline" onClick={() => setPaused((p) => !p)} className="min-h-12 px-5 rounded-2xl bg-white font-bold gap-1.5 cursor-pointer">
             {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {paused ? "Resume" : "Pause"}
+            {paused ? (isHi ? "जारी रखें" : "Resume") : (isHi ? "रोकें" : "Pause")}
           </Button>
           <Button type="button" variant="outline" onClick={() => { setStepIdx(0); setReps(0); setSecondsLeft(30); setRestSeconds(0); }} className="min-h-12 px-5 rounded-2xl bg-white font-bold gap-1.5 cursor-pointer">
-            <RotateCcw className="h-4 w-4" /> Restart
+            <RotateCcw className="h-4 w-4" /> {isHi ? "फिर से" : "Restart"}
           </Button>
-          <Button type="button" variant="outline" onClick={() => setStepIdx((i) => (i + 1) % activity.steps.length)} className="min-h-12 px-5 rounded-2xl bg-white font-bold gap-1.5 cursor-pointer">
-            <SkipForward className="h-4 w-4" /> Skip Step
+          <Button type="button" variant="outline" onClick={() => setStepIdx((i) => (i + 1) % activity.steps.length)} className="min-h-12 px-4 rounded-2xl bg-white font-bold gap-1.5 cursor-pointer">
+            <SkipForward className="h-4 w-4" /> {isHi ? "अगला कदम" : "Next Step"}
           </Button>
           <Button
             type="button"

@@ -18,6 +18,14 @@ import type { MemoryBondStore, AppNotification } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { useAppReducedMotion } from "@/lib/motionTokens";
+import {
+  getNotificationSoundPreset,
+  setNotificationSoundPreset,
+  playNotificationSong,
+  requestNotificationPermission,
+  sendDeviceNotification,
+  type NotificationSoundPreset,
+} from "@/lib/notificationService";
 
 export function NotificationDrawer({
   isOpen,
@@ -28,8 +36,13 @@ export function NotificationDrawer({
   onClose: () => void;
   store: MemoryBondStore;
 }) {
-  const { speechLocale } = useI18n();
+  const { speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
   const [showOnlyUnread, setShowOnlyUnread] = useState<boolean>(false);
+  const [soundPreset, setSoundPreset] = useState<NotificationSoundPreset>(() => getNotificationSoundPreset());
+  const [permState, setPermState] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported"
+  );
   const shouldReduceMotion = useAppReducedMotion();
 
   const getCategoryIcon = (category: AppNotification["category"]) => {
@@ -98,6 +111,68 @@ export function NotificationDrawer({
             >
               <X className="h-6 w-6" />
             </button>
+          </div>
+
+          {/* Mobile Push Alerts & Custom Notification Song Controls */}
+          <div className="rounded-2xl bg-sky-50/80 border border-sky-200 p-3 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-[#0F243E]">
+                {isHi ? "मोबाइल अलर्ट और रिंगटोन" : "Mobile Alerts & Custom Song"}
+              </span>
+              {permState !== "granted" ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await requestNotificationPermission();
+                    setPermState(ok ? "granted" : typeof Notification !== "undefined" ? Notification.permission : "denied");
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
+                >
+                  {isHi ? "मोबाइल अलर्ट चालू करें" : "Enable Mobile Alerts"}
+                </button>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">
+                  ✓ {isHi ? "चालू है" : "Active"}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={isHi ? "नोटिफिकेशन गाना चुनें" : "Notification song"}
+                value={soundPreset}
+                onChange={(e) => {
+                  const val = e.target.value as NotificationSoundPreset;
+                  setSoundPreset(val);
+                  setNotificationSoundPreset(val);
+                  playNotificationSong("medicine", val);
+                }}
+                className="flex-1 h-9 rounded-xl border border-sky-300 bg-white px-2 font-bold text-[#0F243E]"
+              >
+                <option value="auto">{isHi ? "स्वचालित (दवाई: घंटी • योग: बांसुरी)" : "Auto (Medicine: Bell • Yoga: Flute)"}</option>
+                <option value="temple_bell">{isHi ? "मंदिर की मधुर घंटी" : "Warm Temple Bell"}</option>
+                <option value="morning_flute">{isHi ? "सुबह की शांत बांसुरी" : "Morning Flute Melody"}</option>
+                <option value="gentle_chime">{isHi ? "म्यूज़िक बॉक्स झंकार" : "Gentle Music Box"}</option>
+                <option value="urgent_pulse">{isHi ? "स्पष्ट ध्यान अलर्ट" : "Clear Attention Tone"}</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  sendDeviceNotification(
+                    isHi ? "मेमोरी बॉन्ड टेस्ट अलर्ट" : "Memory Bond Test Alert",
+                    {
+                      body: isHi
+                        ? "दवाई और योग के समय ऐसा ही मोबाइल नोटिफिकेशन व गाना बजेगा।"
+                        : "Medicine & Yoga reminders will notify and play your selected song like this!",
+                      soundChime: true,
+                      soundKind: "medicine",
+                    }
+                  );
+                }}
+                className="h-9 px-3 rounded-xl bg-white border border-sky-300 text-sky-900 font-black hover:bg-sky-100 cursor-pointer"
+              >
+                {isHi ? "टेस्ट करें" : "Test Sound"}
+              </button>
+            </div>
           </div>
 
           <div className="flex justify-between items-center text-xs">

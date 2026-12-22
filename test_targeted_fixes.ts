@@ -906,6 +906,17 @@ async function run() {
     }
   });
 
+  // -------------------------------------------------------------------------
+  // 18. Distinct Notification Songs (Medicine vs Yoga) & Preset Persistence
+  // -------------------------------------------------------------------------
+  const notifSvc = await import("./src/lib/notificationService");
+  await test("notificationService resolves distinct custom songs for Medicine (temple_bell) vs Yoga (morning_flute)", () => {
+    assert.equal(notifSvc.resolveNotificationMelody("medicine", "auto"), "temple_bell");
+    assert.equal(notifSvc.resolveNotificationMelody("yoga", "auto"), "morning_flute");
+    assert.equal(notifSvc.resolveNotificationMelody("urgent", "auto"), "urgent_pulse");
+    assert.equal(notifSvc.resolveNotificationMelody("medicine", "morning_flute"), "morning_flute");
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }
