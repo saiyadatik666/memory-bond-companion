@@ -257,9 +257,9 @@ export function CaregiverDashboard({
   const weeklyAvgAccuracy =
     weeklySessions.length > 0
       ? Math.round(
-          weeklySessions.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
-            weeklySessions.length
-        )
+        weeklySessions.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
+        weeklySessions.length
+      )
       : 0;
   const weeklyMedsTaken = store.medicineLogs.filter((l) => {
     const tMs = Date.parse(l.taken_at);
@@ -276,9 +276,9 @@ export function CaregiverDashboard({
       const avg =
         daySess.length > 0
           ? Math.round(
-              daySess.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
-                daySess.length
-            )
+            daySess.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
+            daySess.length
+          )
           : 0;
       result.push({ day: labels[d.getDay()], score: avg });
     }
@@ -427,9 +427,8 @@ export function CaregiverDashboard({
               return (
                 <div
                   key={task.id}
-                  className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
-                    isChecked ? "border-[#1E6FD9] bg-[#EBF3FC]/50" : "border-[#E8EEF5] bg-[#F8FAFC]"
-                  }`}
+                  className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${isChecked ? "border-[#1E6FD9] bg-[#EBF3FC]/50" : "border-[#E8EEF5] bg-[#F8FAFC]"
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <input
@@ -773,13 +772,12 @@ export function CaregiverDashboard({
                 <h2 className="text-2xl sm:text-3xl font-black text-foreground">
                   {activeSenior.name}
                 </h2>
-                <span className={`text-xs font-black px-3 py-1 rounded-full border ${
-                  activeSenior.status === "stable"
-                    ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-600"
-                    : activeSenior.status === "needs_attention"
+                <span className={`text-xs font-black px-3 py-1 rounded-full border ${activeSenior.status === "stable"
+                  ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-600"
+                  : activeSenior.status === "needs_attention"
                     ? "bg-amber-500/15 border-amber-500/30 text-amber-600"
                     : "bg-rose-500/15 border-rose-500/30 text-rose-600"
-                }`}>
+                  }`}>
                   {activeSenior.status === "stable" ? (t("statusNormal") || "🟢 Activity Status: Normal") : activeSenior.status === "needs_attention" ? (t("statusAttention") || "🟡 Needs Attention") : (t("statusUrgent") || "🔴 Urgent: Action Needed")}
                 </span>
               </div>
@@ -891,12 +889,12 @@ export function CaregiverDashboard({
                 {store.todaysMood === "happy"
                   ? "Positive (Happy 😊)"
                   : store.todaysMood === "good"
-                  ? "Positive (Good 🙂)"
-                  : store.todaysMood === "okay"
-                  ? "Neutral (Okay 😐)"
-                  : store.todaysMood === "worried"
-                  ? "Worried 😟"
-                  : "Gentle (Sad 😢)"}
+                    ? "Positive (Good 🙂)"
+                    : store.todaysMood === "okay"
+                      ? "Neutral (Okay 😐)"
+                      : store.todaysMood === "worried"
+                        ? "Worried 😟"
+                        : "Gentle (Sad 😢)"}
               </div>
               <div className="text-[11px] text-muted-foreground font-semibold">
                 Self-reported check-in
@@ -937,11 +935,10 @@ export function CaregiverDashboard({
                   <button
                     key={cat}
                     onClick={() => setAlertCategoryFilter(cat)}
-                    className={`px-3 py-1 rounded-xl text-xs font-black capitalize transition-all cursor-pointer ${
-                      alertCategoryFilter === cat
-                        ? "bg-card text-foreground shadow-xs scale-105"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
+                    className={`px-3 py-1 rounded-xl text-xs font-black capitalize transition-all cursor-pointer ${alertCategoryFilter === cat
+                      ? "bg-card text-foreground shadow-xs scale-105"
+                      : "text-muted-foreground hover:text-foreground"
+                      }`}
                   >
                     {cat === "all" ? "All" : cat === "medicine" ? "🔴 Med" : cat === "activity" ? "🟡 Act" : cat === "appointment" ? "🔵 Appt" : "⚙️ Sys"} ({count})
                   </button>
@@ -960,22 +957,21 @@ export function CaregiverDashboard({
                   alt.category === "medicine"
                     ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
                     : alt.category === "activity"
-                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                    : alt.category === "appointment"
-                    ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
-                    : "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
+                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                      : alt.category === "appointment"
+                        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                        : "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
 
                 return (
                   <motion.div
                     key={alt.id}
                     whileHover={{ scale: 1.005, y: -1 }}
-                    className={`rounded-2xl border-2 p-4 transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
-                      isResolved
-                        ? "border-border bg-secondary/20 opacity-60"
-                        : alt.severity === "red"
+                    className={`rounded-2xl border-2 p-4 transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${isResolved
+                      ? "border-border bg-secondary/20 opacity-60"
+                      : alt.severity === "red"
                         ? "border-rose-500/50 bg-rose-500/10 shadow-xs"
                         : "border-amber-500/40 bg-amber-500/10 shadow-xs"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-start gap-3">
                       <span className="text-xl shrink-0 mt-0.5">
@@ -1200,9 +1196,8 @@ export function CaregiverDashboard({
 
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4">
           {/* 1. Medicine Status */}
-          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${
-            missedLogs.length > 0 ? "border-destructive/60 bg-destructive/10" : "border-border bg-card"
-          }`}>
+          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${missedLogs.length > 0 ? "border-destructive/60 bg-destructive/10" : "border-border bg-card"
+            }`}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-muted-foreground">{t("qaMedicines") || "Medicine"}</span>
               <Pill className={`h-4 w-4 ${missedLogs.length > 0 ? "text-destructive" : "text-emerald-600"}`} />
@@ -1216,9 +1211,8 @@ export function CaregiverDashboard({
           </div>
 
           {/* 2. Hydration Status */}
-          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${
-            hydrationDone ? "border-border bg-card" : "border-warning/50 bg-warning/10"
-          }`}>
+          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${hydrationDone ? "border-border bg-card" : "border-warning/50 bg-warning/10"
+            }`}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-muted-foreground">{t("hydration") || "Hydration"}</span>
               <Droplets className={`h-4 w-4 ${hydrationDone ? "text-sky-600" : "text-warning"}`} />
@@ -1248,9 +1242,8 @@ export function CaregiverDashboard({
           </div>
 
           {/* 4. Daily Activity */}
-          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${
-            routinesDone < 2 ? "border-warning/50 bg-warning/10" : "border-border bg-card"
-          }`}>
+          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${routinesDone < 2 ? "border-warning/50 bg-warning/10" : "border-border bg-card"
+            }`}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-muted-foreground">{t("dailyRoutineCall") || "Daily Activity"}</span>
               <Clock className="h-4 w-4 text-amber-600" />
@@ -1278,9 +1271,8 @@ export function CaregiverDashboard({
           </div>
 
           {/* 6. Emergency Status */}
-          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${
-            recentSos ? "border-destructive/60 bg-destructive/10" : "border-border bg-card"
-          }`}>
+          <div className={`rounded-2xl border-2 p-4 space-y-1.5 ${recentSos ? "border-destructive/60 bg-destructive/10" : "border-border bg-card"
+            }`}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-muted-foreground">{t("qaEmergencySos") || "Emergency"}</span>
               <AlertOctagon className={`h-4 w-4 ${recentSos ? "text-destructive" : "text-muted-foreground"}`} />
@@ -1445,13 +1437,12 @@ export function CaregiverDashboard({
             return (
               <div
                 key={esc.id}
-                className={`rounded-2xl border-2 p-4 transition-all ${
-                  isAlerted
-                    ? "border-destructive/60 bg-destructive/10"
-                    : isResolved
+                className={`rounded-2xl border-2 p-4 transition-all ${isAlerted
+                  ? "border-destructive/60 bg-destructive/10"
+                  : isResolved
                     ? "border-border bg-secondary/20 opacity-80"
                     : "border-warning/50 bg-warning/10"
-                }`}
+                  }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
                   <div className="flex items-center gap-2">
@@ -1486,21 +1477,18 @@ export function CaregiverDashboard({
 
                 {/* 3 Step Visual Progress */}
                 <div className="grid grid-cols-3 gap-2 pt-3 text-center text-xs font-bold">
-                  <div className={`p-2 rounded-xl border ${
-                    esc.stage >= 1 ? "bg-primary/15 border-primary/40 text-primary" : "bg-card border-border text-muted-foreground"
-                  }`}>
+                  <div className={`p-2 rounded-xl border ${esc.stage >= 1 ? "bg-primary/15 border-primary/40 text-primary" : "bg-card border-border text-muted-foreground"
+                    }`}>
                     <div>{t("stageFirstReminder") || "1. First Reminder"}</div>
                     <div className="text-[10px] font-normal opacity-80">{t("sentToSenior") || "Sent to Senior"}</div>
                   </div>
-                  <div className={`p-2 rounded-xl border ${
-                    esc.stage >= 2 ? "bg-warning/20 border-warning/50 text-warning" : "bg-card border-border text-muted-foreground"
-                  }`}>
+                  <div className={`p-2 rounded-xl border ${esc.stage >= 2 ? "bg-warning/20 border-warning/50 text-warning" : "bg-card border-border text-muted-foreground"
+                    }`}>
                     <div>{t("stageSecondNotice") || "2. Second Notice"}</div>
                     <div className="text-[10px] font-normal opacity-80">{t("unanswered") || "Unanswered"}</div>
                   </div>
-                  <div className={`p-2 rounded-xl border ${
-                    esc.stage === 3 ? "bg-destructive/20 border-destructive/50 text-destructive" : "bg-card border-border text-muted-foreground"
-                  }`}>
+                  <div className={`p-2 rounded-xl border ${esc.stage === 3 ? "bg-destructive/20 border-destructive/50 text-destructive" : "bg-card border-border text-muted-foreground"
+                    }`}>
                     <div>{t("stageCaregiverAlert") || "3. Caregiver Alert"}</div>
                     <div className="text-[10px] font-normal opacity-80">{t("phoneCallSms") || "Phone Call / SMS"}</div>
                   </div>
@@ -1530,11 +1518,10 @@ export function CaregiverDashboard({
               <button
                 key={tab}
                 onClick={() => setTrendTab(tab)}
-                className={`px-3 py-1 rounded-xl text-xs font-black capitalize transition-all cursor-pointer ${
-                  trendTab === tab
-                    ? "bg-card text-foreground shadow-xs scale-105"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className={`px-3 py-1 rounded-xl text-xs font-black capitalize transition-all cursor-pointer ${trendTab === tab
+                  ? "bg-card text-foreground shadow-xs scale-105"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
               >
                 {t(tab) || tab}
               </button>
@@ -1553,11 +1540,10 @@ export function CaregiverDashboard({
             <button
               key={cat.id}
               onClick={() => setChartCategory(cat.id as any)}
-              className={`flex-1 min-w-[75px] py-1.5 px-2 rounded-xl text-xs font-black text-center transition-all cursor-pointer ${
-                chartCategory === cat.id
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+              className={`flex-1 min-w-[75px] py-1.5 px-2 rounded-xl text-xs font-black text-center transition-all cursor-pointer ${chartCategory === cat.id
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+                }`}
             >
               {cat.label}
             </button>
@@ -1572,10 +1558,10 @@ export function CaregiverDashboard({
                 chartCategory === "memory"
                   ? point.memory
                   : chartCategory === "attention"
-                  ? point.attention
-                  : chartCategory === "pattern"
-                  ? point.recognition
-                  : point.overall;
+                    ? point.attention
+                    : chartCategory === "pattern"
+                      ? point.recognition
+                      : point.overall;
 
               return (
                 <div key={idx} className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1.5">
