@@ -36,6 +36,8 @@ import {
   Download,
   Sparkles,
   Brain,
+  BarChart3,
+  MapPin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -432,110 +434,100 @@ export function CaregiverDashboard({
         seniorName={activeSenior.name || store.profile.full_name}
       />
 
-      {/* SECTION: CAREGIVER MONTHLY SUMMARY & HEALTH MONITORING (Section 13) */}
-      <div className="rounded-3xl border-2 border-indigo-200 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 p-6 sm:p-7 shadow-sm space-y-4">
+      {/* SECTION: CAREGIVER MONTHLY SUMMARY & HEALTH MONITORING */}
+      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-5 sm:p-7 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-3xl shadow-md shadow-indigo-600/25 shrink-0">
-              📊
+            <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] border border-[#C7D2FE] text-[#4338CA] flex items-center justify-center shrink-0">
+              <BarChart3 className="h-6 w-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-indigo-800 bg-indigo-100 dark:bg-indigo-950 px-3 py-1 rounded-full border border-indigo-200">
-                  New Caregiver Feature
-                </span>
-                <span className="text-xs font-bold text-purple-700 bg-purple-100 dark:bg-purple-950 px-2 py-0.5 rounded-full">
-                  Health & Adherence
-                </span>
-              </div>
-              <h3 className="text-xl sm:text-2xl font-black text-foreground mt-1">
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#4338CA]">
+                Health & Adherence
+              </span>
+              <h3 className="text-xl sm:text-2xl font-black text-[#0F243E] mt-0.5">
                 Monthly Summary & Health Monitoring
               </h3>
-              <p className="text-sm font-semibold text-muted-foreground mt-0.5">
-                Review senior's monthly adherence, real-time BP & Blood Sugar logs, cognitive milestones, and event timeline.
+              <p className="text-sm font-medium text-[#5B728D] mt-0.5">
+                Review monthly adherence, BP & Blood Sugar logs, cognitive milestones, and event timeline.
               </p>
             </div>
           </div>
 
           <Button
             onClick={() => setIsMonthlySummaryOpen(true)}
-            className="w-full sm:w-auto h-12 px-6 rounded-2xl font-black text-sm bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white gap-2 shadow-md shadow-indigo-600/20 cursor-pointer"
+            className="w-full sm:w-auto h-11 px-6 rounded-2xl font-black text-sm bg-[#4338CA] hover:bg-[#3730A3] active:scale-95 text-white gap-2 shadow-xs cursor-pointer"
           >
             <span>Open Monthly Summary</span>
             <ArrowUpRight className="h-4 w-4" />
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-indigo-100 dark:border-slate-800 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5 font-bold">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-[#E8EEF5] text-xs text-[#486581]">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-rose-500" />
-            <span>Blood Pressure Logs & Charts</span>
+            <span>Blood Pressure Logs</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
-            <span>Blood Glucose (Sugar) Tracker</span>
+            <span>Blood Glucose Tracker</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span>Medicine Adherence & Inventory</span>
+            <span>Medicine Adherence</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
-            <span className="h-2 w-2 rounded-full bg-primary" />
-            <span>Chronological Event Diary</span>
+          <div className="flex items-center gap-1.5 font-semibold">
+            <span className="h-2 w-2 rounded-full bg-[#1E6FD9]" />
+            <span>Event Timeline</span>
           </div>
         </div>
       </div>
 
-      {/* SECTION 1: NEW MAIN MODULE - NER ACCESSIBILITY & SMART LOGISTICS */}
-      <div className="rounded-3xl border-2 border-sky-300 bg-gradient-to-r from-sky-50 via-white to-blue-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 p-6 sm:p-7 shadow-sm space-y-4">
+      {/* SECTION 1: ROAD & TRAVEL HELP */}
+      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-5 sm:p-7 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-sky-600 text-white flex items-center justify-center text-3xl shadow-md shadow-sky-600/25 shrink-0">
-              🗺️
+            <div className="w-12 h-12 rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] flex items-center justify-center shrink-0">
+              <MapPin className="h-6 w-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-sky-800 bg-sky-100 dark:bg-sky-950 px-3 py-1 rounded-full border border-sky-200">
-                  New Major Module
-                </span>
-                <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-                  NER Logistics
-                </span>
-              </div>
-              <h3 className="text-xl sm:text-2xl font-black text-foreground mt-1">
-                NER Accessibility
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#0369A1]">
+                Navigation & Safety
+              </span>
+              <h3 className="text-xl sm:text-2xl font-black text-[#0F243E] mt-0.5">
+                Road & Travel Help
               </h3>
-              <p className="text-sm font-semibold text-muted-foreground mt-0.5">
-                Road, route and essential-goods accessibility
+              <p className="text-sm font-medium text-[#5B728D] mt-0.5">
+                Live route directions, nearby hospitals & pharmacies, and weather conditions
               </p>
             </div>
           </div>
 
           <Button
             onClick={() => onNavigate("ner_logistics")}
-            className="w-full sm:w-auto h-12 px-6 rounded-2xl font-black text-sm bg-sky-600 hover:bg-sky-700 active:scale-95 text-white gap-2 shadow-md shadow-sky-600/20 cursor-pointer"
+            className="w-full sm:w-auto h-11 px-6 rounded-2xl font-black text-sm bg-[#0284C7] hover:bg-[#0369A1] active:scale-95 text-white gap-2 shadow-xs cursor-pointer"
           >
-            <span>Open Logistics Suite</span>
+            <span>Open Travel Help</span>
             <ArrowUpRight className="h-4 w-4" />
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-sky-100 dark:border-slate-800 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5 font-bold">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-[#E8EEF5] text-xs text-[#486581]">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span>Open & Blocked Roads</span>
+            <span>Turn-by-Turn Routes</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
-            <span>Disruption Risk & Weather</span>
+            <span>Live Weather & Alerts</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-teal-500" />
-            <span>Priority Medicine Tracking</span>
+            <span>Nearby Hospitals</span>
           </div>
-          <div className="flex items-center gap-1.5 font-bold">
+          <div className="flex items-center gap-1.5 font-semibold">
             <span className="h-2 w-2 rounded-full bg-sky-500" />
-            <span>AI Alternate Routes</span>
+            <span>Saved Safe Places</span>
           </div>
         </div>
       </div>
@@ -856,135 +848,160 @@ export function CaregiverDashboard({
           </div>
         </div>
 
-        {/* SECTION 29: AI INSIGHTS */}
-        <div className="rounded-3xl border-2 border-primary/30 bg-card p-6 shadow-sm space-y-4">
+        {/* SECTION 29: LIVE INSIGHTS (Computed from Store) */}
+        <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-2xl">
-                🤖
+              <div className="w-11 h-11 rounded-2xl bg-[#EBF3FC] border border-[#D0E2FF] text-[#1E6FD9] flex items-center justify-center shrink-0">
+                <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-xl font-black text-foreground">
+                <h3 className="text-lg sm:text-xl font-black text-[#0F243E]">
                   Memory Bond Insights
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  AI-assisted behavioral & routine trends calculated from actual activity sessions
+                <p className="text-xs text-[#5B728D]">
+                  Live routine & engagement observations calculated from actual recorded activity
                 </p>
               </div>
             </div>
-            <span className="text-xs font-bold px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
-              Live Analysis
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#EBF3FC] text-[#1E6FD9] border border-[#D0E2FF]">
+              Live Data
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div className="rounded-2xl border border-border bg-secondary/30 p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <span>📈</span> Cognitive Engagement Trend
+            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
+                <TrendingUp className="h-3.5 w-3.5" /> Cognitive Engagement
               </div>
-              <p className="text-sm font-semibold text-foreground">
-                "Memory activity completion increased compared with the previous week (+8%)."
+              <p className="text-sm font-semibold text-[#0F243E]">
+                {weeklySessions.length > 0
+                  ? `${weeklySessions.length} activity session(s) completed in the last 7 days (${weeklyAvgAccuracy}% average accuracy).`
+                  : "No cognitive activity sessions recorded yet. Invite your senior to try a gentle memory game."}
               </p>
             </div>
-            <div className="rounded-2xl border border-border bg-secondary/30 p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                <span>👁️</span> Visual & Cultural Memory
+            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#1E6FD9]">
+                <Pill className="h-3.5 w-3.5" /> Medication Schedule
               </div>
-              <p className="text-sm font-semibold text-foreground">
-                "Visual memory activities show strong engagement with consistent response times."
+              <p className="text-sm font-semibold text-[#0F243E]">
+                {totalMedsCount > 0
+                  ? `${takenMedsTodayCount} of ${totalMedsCount} medicine(s) confirmed today${lowStockMeds.length > 0 ? ` • ${lowStockMeds.length} low-stock refill needed` : ""}.`
+                  : "No medicines scheduled yet. Add prescriptions to track doses and wrapper photos."}
               </p>
             </div>
-            <div className="rounded-2xl border border-border bg-secondary/30 p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400">
-                <span>🎯</span> Focus & Attention
+            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-bold text-sky-700">
+                <Droplets className="h-3.5 w-3.5" /> Hydration Progress
               </div>
-              <p className="text-sm font-semibold text-foreground">
-                "Attention activities have a lower completion rate during late afternoon sessions."
+              <p className="text-sm font-semibold text-[#0F243E]">
+                {`${store.hydrationGlasses} of ${store.hydrationTarget} glasses logged today (${hydrationPercent}% of daily goal).`}
               </p>
             </div>
-            <div className="rounded-2xl border border-border bg-secondary/30 p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-primary">
-                <span>💡</span> AI Caregiver Suggestion
+            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-700">
+                <Clock className="h-3.5 w-3.5" /> Daily Routine
               </div>
-              <p className="text-sm font-semibold text-foreground">
-                "Consider offering a shorter attention activity tomorrow morning during optimal focus."
+              <p className="text-sm font-semibold text-[#0F243E]">
+                {store.routines.length > 0
+                  ? `${routinesDone} of ${store.routines.length} daily routine tasks completed today.`
+                  : "No daily routine items added yet. Set morning and evening routines to guide the day."}
               </p>
             </div>
           </div>
-          <p className="text-[11px] text-muted-foreground italic pt-1 border-t border-border/50">
-            Note: Memory Bond AI insights assist routine support and daily encouragement. They do not constitute a clinical evaluation or medical dementia diagnosis.
+          <p className="text-[11px] text-[#5B728D] italic pt-1 border-t border-[#E8EEF5]">
+            Note: Memory Bond insights assist routine support and daily encouragement. They do not constitute a clinical evaluation or medical diagnosis.
           </p>
         </div>
 
-        {/* SECTION 18: CAREGIVER ACTIONS (10 Distinct Core Actions) */}
+        {/* SECTION 18: CAREGIVER ACTIONS (All 10 Working Actions) */}
         <div className="pt-2 border-t border-border space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
               {t("caregiverActions") || "Caregiver Actions"}
             </span>
-            <span className="text-xs text-primary font-bold">{t("availableActions") || "10 Available Actions"}</span>
+            <span className="text-xs text-primary font-bold">{t("availableActions") || "10 Quick Actions"}</span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs font-bold">
-            <a
-              href={`tel:${store.profile.phone}`}
-              className="p-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center gap-1.5 transition-all text-center"
-            >
-              <PhoneCall className="h-3.5 w-3.5 shrink-0" /> {t("actionCallSenior") || "1. Call Senior"}
-            </a>
+            {store.profile.phone ? (
+              <a
+                href={`tel:${store.profile.phone}`}
+                className="p-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center gap-1.5 transition-all text-center"
+              >
+                <PhoneCall className="h-3.5 w-3.5 shrink-0" /> {t("actionCallSenior") || "1. Call Senior"}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate("family")}
+                className="p-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center gap-1.5 transition-all text-center cursor-pointer"
+              >
+                <PhoneCall className="h-3.5 w-3.5 shrink-0" /> {t("actionCallSenior") || "1. Call / Contacts"}
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => onNavigate("reminders")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Send className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionSendReminder") || "2. Send Reminder"}
+              <Send className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionSendReminder") || "2. Reminders"}
             </button>
             <button
-              onClick={() => onNavigate("reminders")}
+              type="button"
+              onClick={() => onNavigate("yoga")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Plus className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionAddReminder") || "3. Add Reminder"}
+              <Activity className="h-3.5 w-3.5 text-emerald-600 shrink-0" /> 3. Yoga & Exercise
             </button>
             <button
+              type="button"
               onClick={() => onNavigate("routine")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
               <Calendar className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionEditRoutine") || "4. Edit Routine"}
             </button>
             <button
+              type="button"
               onClick={() => onNavigate("appointments")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Calendar className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionAddAppointment") || "5. Add Appointment"}
+              <Calendar className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionAddAppointment") || "5. Appointments"}
             </button>
             <button
+              type="button"
               onClick={() => onNavigate("medicines")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Pill className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionMedicineSchedule") || "6. Medicine Schedule"}
+              <Pill className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionMedicineSchedule") || "6. Medicines"}
             </button>
             <button
-              onClick={() => onNavigate("journal")}
+              type="button"
+              onClick={() => setIsMonthlySummaryOpen(true)}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
               <History className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionActivityHistory") || "7. Activity History"}
             </button>
             <button
-              onClick={() => onNavigate("games")}
+              type="button"
+              onClick={() => setIsReportOpen(true)}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Gamepad2 className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionGamePerformance") || "8. Game Performance"}
+              <Gamepad2 className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionGamePerformance") || "8. Weekly Report"}
             </button>
             <button
+              type="button"
               onClick={() => onNavigate("family")}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Heart className="h-3.5 w-3.5 text-rose-500 shrink-0" /> {t("actionFamilyMemories") || "9. Family Memories"}
+              <Heart className="h-3.5 w-3.5 text-rose-500 shrink-0" /> {t("actionFamilyMemories") || "9. Family Care"}
             </button>
             <button
+              type="button"
               onClick={() => setIsAlertConfigOpen(true)}
               className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
             >
-              <Bell className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionReviewAlerts") || "10. Review Alerts"}
+              <Bell className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionReviewAlerts") || "10. Alert Rules"}
             </button>
           </div>
         </div>

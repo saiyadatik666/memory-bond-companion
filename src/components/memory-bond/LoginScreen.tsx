@@ -485,6 +485,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
       role: "caregiver",
     });
     store.setRole("caregiver");
+    store.reloadUserData?.();
 
     setSuccessMessage("Opening Caregiver Dashboard for Priya Patel...");
     setTimeout(() => {
@@ -928,27 +929,32 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   // SCREEN 4B: CAREGIVER / FAMILY SIGN IN
   // ==========================================================================
   return (
-    <div className="min-h-screen bg-ambient flex flex-col items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300">
-      <div className="w-full max-w-md rounded-3xl bg-white border border-sky-100 shadow-xl p-6 sm:p-8 space-y-6">
-        <div className="flex items-center justify-between border-b border-border pb-3">
+    <div className="min-h-screen bg-[#F4F8FD] flex flex-col items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300">
+      <div className="w-full max-w-[440px] rounded-3xl bg-white border border-[#DCE6F2] shadow-[0_12px_36px_rgba(15,36,62,0.08)] p-6 sm:p-8 space-y-5">
+        <div className="relative flex items-center justify-center border-b border-[#E8EEF5] pb-4">
           <button
+            type="button"
             onClick={() => setStage("role")}
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+            aria-label="Back to role selection"
+            className="absolute left-0 top-0 p-2 rounded-xl text-[#5B728D] hover:text-[#0F243E] hover:bg-[#F4F8FD] transition-colors cursor-pointer"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="text-center">
-            <div className="flex justify-center pb-1">
+          <div className="text-center space-y-1.5 px-8">
+            <div className="flex justify-center">
               <MemoryBondLogo variant="horizontal" size="sm" />
             </div>
-            <h2 className="text-xl font-black text-foreground font-display">{t("roleCaregiver") || "Caregiver & Family"}</h2>
-            <p className="text-xs text-muted-foreground font-medium">{t("manageAndAssistSenior") || "Sign in to manage and assist your senior"}</p>
+            <h2 className="text-xl font-black text-[#0F243E] font-display tracking-tight">
+              {t("roleCaregiver") || "Caregiver & Family"}
+            </h2>
+            <p className="text-xs text-[#5B728D] font-medium">
+              {t("manageAndAssistSenior") || "Sign in or create an account to manage care"}
+            </p>
           </div>
-          <div className="w-8" />
         </div>
 
         {/* Mode switcher: Sign In vs Sign Up */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-secondary/60 border border-border text-xs font-bold">
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F1F5F9] border border-[#E2EAF5] text-xs font-bold">
           <button
             type="button"
             onClick={() => {
@@ -957,10 +963,10 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
               setSuccessMessage(null);
               setShowLocalReset(false);
             }}
-            className={`py-2 rounded-xl transition-all cursor-pointer ${
+            className={`py-2.5 rounded-xl transition-all cursor-pointer ${
               authMode === "signin"
-                ? "bg-primary text-white shadow-xs font-black"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-[#1E6FD9] text-white shadow-xs font-black"
+                : "text-[#5B728D] hover:text-[#0F243E]"
             }`}
           >
             {t("signIn") || "Sign In"}
@@ -973,10 +979,10 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
               setSuccessMessage(null);
               setShowLocalReset(false);
             }}
-            className={`py-2 rounded-xl transition-all cursor-pointer ${
+            className={`py-2.5 rounded-xl transition-all cursor-pointer ${
               authMode === "signup"
-                ? "bg-primary text-white shadow-xs font-black"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-[#1E6FD9] text-white shadow-xs font-black"
+                : "text-[#5B728D] hover:text-[#0F243E]"
             }`}
           >
             {t("signUp") || "Create Account"}
@@ -984,53 +990,57 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
         </div>
 
         {/* Caregiver Form */}
-        <form onSubmit={handleCaregiverAuth} className="space-y-4">
+        <form onSubmit={handleCaregiverAuth} className="space-y-3.5">
           {authMode === "signup" && (
-            <div className="space-y-1">
-              <Label className="text-xs font-bold">{t("fullName") || "Full Name"}</Label>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold text-[#1E293B]">{t("fullName") || "Full Name"}</Label>
               <div className="relative">
-                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
                 <Input
+                  autoComplete="name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Sunita Sharma"
-                  className="h-11 pl-10 rounded-2xl text-sm font-semibold bg-secondary/30"
+                  className="h-11 pl-10 rounded-xl text-sm font-semibold bg-[#F8FAFC] border-[#DCE6F2] focus:bg-white"
                 />
               </div>
             </div>
           )}
 
-          <div className="space-y-1">
-            <Label className="text-xs font-bold">{t("email") || "Email Address"}</Label>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-bold text-[#1E293B]">{t("email") || "Email Address"}</Label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
               <Input
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="caregiver@family.org"
-                className="h-11 pl-10 rounded-2xl text-sm font-semibold bg-secondary/30"
+                className="h-11 pl-10 rounded-xl text-sm font-semibold bg-[#F8FAFC] border-[#DCE6F2] focus:bg-white"
                 required
               />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-xs font-bold">{t("password") || "Password"}</Label>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-bold text-[#1E293B]">{t("password") || "Password"}</Label>
             <div className="relative">
-              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
               <Input
                 type={showPassword ? "text" : "password"}
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="h-11 pl-10 pr-10 rounded-2xl text-sm font-semibold bg-secondary/30"
+                className="h-11 pl-10 pr-10 rounded-xl text-sm font-semibold bg-[#F8FAFC] border-[#DCE6F2] focus:bg-white"
                 required
               />
               <button
                 type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F243E] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -1039,16 +1049,17 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
 
           {/* Confirm Password (sign-up mode only) */}
           {authMode === "signup" && (
-            <div className="space-y-1">
-              <Label className="text-xs font-bold">{t("confirmPassword") || "Confirm Password"}</Label>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold text-[#1E293B]">{t("confirmPassword") || "Confirm Password"}</Label>
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
                 <Input
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="h-11 pl-10 rounded-2xl text-sm font-semibold bg-secondary/30"
+                  className="h-11 pl-10 rounded-xl text-sm font-semibold bg-[#F8FAFC] border-[#DCE6F2] focus:bg-white"
                   required
                 />
               </div>
