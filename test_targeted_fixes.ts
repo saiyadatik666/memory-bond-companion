@@ -968,6 +968,66 @@ async function run() {
     assert.equal(auth.isConnectionOrConfigError(new Error("Invalid login credentials")), false);
   });
 
+  // -------------------------------------------------------------------------
+  // 20. Fresh vs Demo Account Isolation & Shared Pairing Sync Bridge
+  // -------------------------------------------------------------------------
+  const pairingSync = await import("./src/lib/pairingSync");
+
+  await test("isDemoUserId isolates demo accounts from fresh registered caregiver/senior accounts", () => {
+    assert.equal(storeMod.isDemoUserId("cg_demo_priya"), true);
+    assert.equal(storeMod.isDemoUserId("senior_demo"), true);
+    assert.equal(storeMod.isDemoUserId("guest"), true);
+    assert.equal(storeMod.isDemoUserId("cg_local_9k2m1a"), false);
+    assert.equal(storeMod.isDemoUserId("senior_linked_1700000000"), false);
+  });
+
+  await test("Shared pairing channel syncs medicines, hydration, and recorded voice wishes between Caregiver and Senior", () => {
+    const hadWindow = "window" in globalThis;
+    if (!hadWindow) (globalThis as any).window = globalThis;
+    try {
+      const code = "mb-cg-998877";
+      pairingSync.writePairingChannel(code, {
+        caregiverName: "Atik Saiyad",
+        medicines: [
+          {
+            id: "med-real-1",
+            name: "Metformin 500mg",
+            dosage: "500 mg",
+            times: ["08:00", "20:00"],
+            daily_usage: 2,
+            stock: 20,
+            refill_threshold: 5,
+            instructions: "After meals",
+          },
+        ],
+        hydrationGlasses: 2,
+        hydrationTarget: 8,
+        voicePostcards: [
+          {
+            id: "vp-real-1",
+            from_name: "Atik",
+            relationship: "Son",
+            message_text: "Papa, take your 8 PM tablet after dinner.",
+            audio_data_url: "data:audio/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibQ==",
+            created_at: "2026-12-22T10:00:00.000Z",
+            listened: false,
+          },
+        ],
+      });
+
+      const read = pairingSync.readPairingChannel("MB-CG-998877");
+      assert.ok(read);
+      assert.equal(read.caregiverName, "Atik Saiyad");
+      assert.equal((read.medicines as any[]).length, 1);
+      assert.deepEqual((read.medicines as any[])[0].times, ["08:00", "20:00"]);
+      assert.equal(read.hydrationGlasses, 2);
+      assert.equal(read.hydrationTarget, 8);
+      assert.ok((read.voicePostcards as any[])[0].audio_data_url.startsWith("data:audio/webm"));
+    } finally {
+      if (!hadWindow) delete (globalThis as any).window;
+    }
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

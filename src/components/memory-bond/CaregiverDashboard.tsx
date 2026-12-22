@@ -48,6 +48,7 @@ import { CaregiverExtrasSection } from "./caregiver/CaregiverExtras";
 import { CaregiverPhotoVerifyCard } from "./caregiver/CaregiverPhotoVerifyCard";
 import { DoctorVisitSummaryModal } from "./DoctorVisitSummaryModal";
 import { generateSecurePairingToken } from "@/lib/caregiverPairing.functions";
+import { getActiveSession } from "@/lib/authGuards";
 import { motion } from "motion/react";
 
 
@@ -72,18 +73,15 @@ export function CaregiverDashboard({
   const [chartCategory, setChartCategory] = useState<"overall" | "memory" | "attention" | "pattern">("overall");
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  // Caregiver Unique Connection Identity (safely guarded for SSR/prerender)
+  // Caregiver Unique Connection Identity (scoped to active account, safely guarded for SSR)
+  const activeSession = typeof window !== "undefined" ? getActiveSession() : null;
   const caregiverUniqueCode =
+    activeSession?.caregiverCode ||
+    (typeof window !== "undefined" && activeSession?.userId
+      ? localStorage.getItem(`mb_cg_code_${activeSession.userId}`)
+      : null) ||
     (typeof window !== "undefined" ? localStorage.getItem("mb_caregiver_unique_code") : null) ||
-    (() => {
-      const gen = "MB-CG-781042";
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("mb_caregiver_unique_code", gen);
-        } catch {}
-      }
-      return gen;
-    })();
+    "MB-CG-781042";
 
   const handleCopyCaregiverCode = () => {
     navigator.clipboard.writeText(caregiverUniqueCode);
@@ -159,29 +157,84 @@ export function CaregiverDashboard({
   );
   const missedLogs = store.medicineLogs.filter((l) => l.status === "missed");
   const hydrationReminder = store.reminders.find((r) => r.type === "hydration");
-  const hydrationDone = hydrationReminder?.last_done === todayStr;
+  const hydrationDone =
+    (store.hydrationTarget > 0 && store.hydrationGlasses >= store.hydrationTarget) ||
+    hydrationReminder?.last_done === todayStr;
   const cognitiveDone = store.gameSessions.some((s) => s.created_at.startsWith(todayStr));
   const recentRoutineCall = store.routineCalls[0];
 
   const assignedSeniors = store.assignedSeniors || [];
+  const hasConnectedSenior = assignedSeniors.length > 0;
   const activeSenior =
     assignedSeniors.find((s) => s.id === selectedSeniorId) ||
     assignedSeniors[0] || {
-      id: "sr-1",
-      name: store.profile.full_name,
-      age: 68,
-      region: "Assam",
-      status: "stable",
-      statusLabel: "🟢 Activity Status: Normal",
-      medicineStatus: "2 / 2",
-      hydration: `${store.hydrationGlasses || 4} / ${store.hydrationTarget || 6}`,
-      routine: "5 / 6",
-      gamesCompleted: 2,
-      lastActive: "10 minutes ago",
-      lastSync: store.lastSyncTime || "2 minutes ago",
-      alerts: ["Activity pattern normal"],
-      wellnessTrend: "Improving",
+      id: "unlinked",
+      name: "No Senior Connected Yet",
+      age: 0,
+      region: "",
+      status: "stable" as const,
+      statusLabel: "Waiting for Senior Pairing",
+      medicineTaken: takenMedsTodayCount,
+      medicineTotal: totalMedsCount,
+      hydrationGlasses: store.hydrationGlasses,
+      hydrationTarget: store.hydrationTarget,
+      routinesDone,
+      routinesTotal: store.routines.length,
+      gamesCompleted: store.gameSessions.length,
+      lastActive: "Not connected",
+      lastSync: store.lastSyncTime || "Ready",
+      alertsCount: unresolvedAlertsCount,
+      cesScore: store.gameSessions.length > 0 ? store.cognitiveScore?.overall || 0 : 0,
+      trend: "stable" as const,
     };
+
+  const hydrationPercent =
+    store.hydrationTarget > 0
+      ? Math.min(100, Math.round((store.hydrationGlasses / store.hydrationTarget) * 100))
+      : 0;
+  const medicinePercent =
+    totalMedsCount > 0 ? Math.min(100, Math.round((takenMedsTodayCount / totalMedsCount) * 100)) : 0;
+  const routinesPercent =
+    store.routines.length > 0 ? Math.min(100, Math.round((routinesDone / store.routines.length) * 100)) : 0;
+  const cognitiveDisplay =
+    store.gameSessions.length > 0 && store.cognitiveScore?.overall ? `${store.cognitiveScore.overall}%` : "0%";
+
+  // Live Weekly Summary metrics (computed from real store data)
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const weeklySessions = store.gameSessions.filter((s) => {
+    const tMs = Date.parse(s.created_at);
+    return !Number.isNaN(tMs) && tMs >= sevenDaysAgoMs;
+  });
+  const weeklyAvgAccuracy =
+    weeklySessions.length > 0
+      ? Math.round(
+          weeklySessions.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
+            weeklySessions.length
+        )
+      : 0;
+  const weeklyMedsTaken = store.medicineLogs.filter((l) => {
+    const tMs = Date.parse(l.taken_at);
+    return l.status === "taken" && !Number.isNaN(tMs) && tMs >= sevenDaysAgoMs;
+  }).length;
+  const weeklyMedsExpected = store.medicines.reduce((sum, m) => sum + (m.times?.length || m.daily_usage || 1) * 7, 0);
+  const weeklyDayStats = (() => {
+    const labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const result: Array<{ day: string; score: number }> = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(Date.now() - offset * 24 * 60 * 60 * 1000);
+      const key = d.toISOString().slice(0, 10);
+      const daySess = weeklySessions.filter((s) => s.created_at.startsWith(key));
+      const avg =
+        daySess.length > 0
+          ? Math.round(
+              daySess.reduce((acc, s) => acc + (s.accuracy ?? (s.total > 0 ? (s.score / s.total) * 100 : 0)), 0) /
+                daySess.length
+            )
+          : 0;
+      result.push({ day: labels[d.getDay()], score: avg });
+    }
+    return result;
+  })();
 
   if (isMonthlySummaryOpen) {
     return (
@@ -206,10 +259,12 @@ export function CaregiverDashboard({
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-foreground font-display mt-1.5">
-              {activeSenior.name || store.profile.full_name || "Senior"}
+              {hasConnectedSenior ? activeSenior.name : store.profile.full_name || "Caregiver Portal"}
             </h2>
             <p className="text-sm font-bold text-muted-foreground mt-0.5">
-              Today's Overview
+              {hasConnectedSenior
+                ? "Today's Overview"
+                : `No Senior Connected Yet • Share Pairing Code ${caregiverUniqueCode} to link your senior`}
             </p>
           </div>
 
@@ -230,12 +285,45 @@ export function CaregiverDashboard({
             <div className="px-3 py-2 rounded-2xl bg-card border border-border shadow-xs flex items-center gap-2 text-xs font-black">
               <Users className="h-4 w-4 text-primary" />
               <span>Assigned:</span>
-              <span className="text-primary text-sm font-black">{assignedSeniors.length || 5}</span>
+              <span className="text-primary text-sm font-black">{assignedSeniors.length}</span>
             </div>
           </div>
         </div>
 
-        {/* Section 25: 4 Live Metric Cards (Activity 82%, Medicine 3/3, Hydration 5/8, Alerts 2) */}
+        {!hasConnectedSenior && (
+          <div className="rounded-2xl border-2 border-dashed border-sky-300 bg-white/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-sm font-black text-[#0F243E]">
+                Fresh Caregiver Account — Set up care or link your senior
+              </p>
+              <p className="text-xs font-semibold text-muted-foreground">
+                Add medicines, appointments, family memories, or voice notes below. Everything syncs live once your senior enters code{" "}
+                <strong className="text-primary">{caregiverUniqueCode}</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onNavigate("medicines")}
+                className="rounded-xl font-bold text-xs h-9 cursor-pointer"
+              >
+                + Add Medicine
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleCopyCaregiverCode}
+                className="rounded-xl font-bold text-xs h-9 cursor-pointer"
+              >
+                {copiedCode ? "Copied Code!" : `Copy ${caregiverUniqueCode}`}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Section 25: 4 Live Metric Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-2 border-t border-border">
           <div className="rounded-2xl border-2 border-primary/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
@@ -243,9 +331,11 @@ export function CaregiverDashboard({
               <span className="text-base sm:text-lg">🧠</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-primary">
-              {store.cognitiveScore?.overall ? `${store.cognitiveScore.overall}%` : "82%"}
+              {cognitiveDisplay}
             </div>
-            <div className="text-[11px] text-muted-foreground font-semibold">Cognitive score</div>
+            <div className="text-[11px] text-muted-foreground font-semibold">
+              {store.gameSessions.length > 0 ? `${store.gameSessions.length} session(s)` : "No sessions yet"}
+            </div>
           </div>
 
           <div className="rounded-2xl border-2 border-emerald-500/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
@@ -564,10 +654,10 @@ export function CaregiverDashboard({
                 <span className="text-base">🧠</span>
               </div>
               <div className="text-2xl font-black text-primary">
-                {store.cognitiveScore?.overall ? `${store.cognitiveScore.overall}%` : "82%"}
+                {cognitiveDisplay}
               </div>
               <div className="text-[11px] text-muted-foreground font-semibold">
-                Daily memory progress
+                {store.gameSessions.length > 0 ? `${store.gameSessions.length} completed` : "No games played yet"}
               </div>
             </div>
 
@@ -578,10 +668,12 @@ export function CaregiverDashboard({
                 <span className="text-base">💊</span>
               </div>
               <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                100%
+                {medicinePercent}%
               </div>
               <div className="text-[11px] text-muted-foreground font-semibold">
-                All 3 doses confirmed
+                {totalMedsCount > 0
+                  ? `${takenMedsTodayCount} of ${totalMedsCount} doses confirmed`
+                  : "No medicines added yet"}
               </div>
             </div>
 
@@ -592,10 +684,10 @@ export function CaregiverDashboard({
                 <span className="text-base">💧</span>
               </div>
               <div className="text-2xl font-black text-sky-600 dark:text-sky-400">
-                {Math.round(((store.hydrationGlasses || 5) / (store.hydrationTarget || 8)) * 100)}%
+                {hydrationPercent}%
               </div>
               <div className="text-[11px] text-muted-foreground font-semibold">
-                {store.hydrationGlasses || 5} of {store.hydrationTarget || 8} glasses
+                {store.hydrationGlasses} of {store.hydrationTarget} glasses
               </div>
             </div>
 
@@ -606,10 +698,12 @@ export function CaregiverDashboard({
                 <span className="text-base">📅</span>
               </div>
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                {Math.round(((routinesDone || 4) / (store.routines.length || 5)) * 100)}%
+                {routinesPercent}%
               </div>
               <div className="text-[11px] text-muted-foreground font-semibold">
-                {routinesDone || 4} of {store.routines.length || 5} completed
+                {store.routines.length > 0
+                  ? `${routinesDone} of ${store.routines.length} completed`
+                  : "No routines scheduled yet"}
               </div>
             </div>
 
@@ -934,7 +1028,9 @@ export function CaregiverDashboard({
               {hydrationDone ? `✓ ${t("done") || "Completed"}` : `⚠ ${t("pending") || "Pending"}`}
             </div>
             <p className="text-[11px] text-muted-foreground truncate">
-              {hydrationDone ? "Warm water logged" : "Drink warm water due"}
+              {hydrationDone
+                ? `Target reached (${store.hydrationGlasses}/${store.hydrationTarget} glasses)`
+                : `${store.hydrationGlasses} / ${store.hydrationTarget} glasses logged`}
             </p>
           </div>
 
@@ -1467,39 +1563,55 @@ export function CaregiverDashboard({
               </span>
             </div>
 
-            {/* 5 Core Metrics */}
+            {/* 5 Core Metrics (Live from Store) */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
                 <span className="text-xs font-bold text-muted-foreground uppercase">Games Completed</span>
-                <div className="text-2xl font-black text-primary">14 sessions</div>
-                <span className="text-[10px] text-emerald-600 font-bold">↑ 2 more than last week</span>
+                <div className="text-2xl font-black text-primary">{weeklySessions.length} sessions</div>
+                <span className="text-[10px] text-muted-foreground font-bold">Past 7 days</span>
               </div>
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
                 <span className="text-xs font-bold text-muted-foreground uppercase">Average Accuracy</span>
-                <div className="text-2xl font-black text-foreground">84%</div>
-                <span className="text-[10px] text-emerald-600 font-bold">Consistent high engagement</span>
+                <div className="text-2xl font-black text-foreground">{weeklyAvgAccuracy}%</div>
+                <span className="text-[10px] text-muted-foreground font-bold">
+                  {weeklySessions.length > 0 ? "Measured from sessions" : "No sessions yet"}
+                </span>
               </div>
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
                 <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase">Medicine Adherence</span>
-                <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">21 / 21</div>
-                <span className="text-[10px] text-muted-foreground font-bold">100% on schedule</span>
+                <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  {weeklyMedsTaken} / {weeklyMedsExpected}
+                </div>
+                <span className="text-[10px] text-muted-foreground font-bold">
+                  {weeklyMedsExpected > 0
+                    ? `${Math.min(100, Math.round((weeklyMedsTaken / weeklyMedsExpected) * 100))}% logged`
+                    : "No schedule yet"}
+                </span>
               </div>
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
-                <span className="text-xs font-bold text-sky-600 dark:text-sky-400 uppercase">Hydration Average</span>
-                <div className="text-2xl font-black text-sky-600 dark:text-sky-400">6.2 glasses/day</div>
-                <span className="text-[10px] text-muted-foreground font-bold">Target: 6 glasses</span>
+                <span className="text-xs font-bold text-sky-600 dark:text-sky-400 uppercase">Hydration Today</span>
+                <div className="text-2xl font-black text-sky-600 dark:text-sky-400">
+                  {store.hydrationGlasses} / {store.hydrationTarget} glasses
+                </div>
+                <span className="text-[10px] text-muted-foreground font-bold">
+                  Target: {store.hydrationTarget} glasses
+                </span>
               </div>
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
-                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase">Avg Activity Duration</span>
-                <div className="text-2xl font-black text-amber-600 dark:text-amber-400">18 min/day</div>
-                <span className="text-[10px] text-muted-foreground font-bold">Optimal focus rhythm</span>
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase">Daily Routines</span>
+                <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
+                  {routinesDone} / {store.routines.length}
+                </div>
+                <span className="text-[10px] text-muted-foreground font-bold">Completed today</span>
               </div>
               <div className="rounded-2xl border border-border bg-secondary/30 p-3.5 space-y-1">
                 <span className="text-xs font-bold text-muted-foreground uppercase">Caregiver Alerts</span>
                 <div className="text-2xl font-black text-foreground">
                   {store.alerts.filter((a) => a.resolved).length} resolved
                 </div>
-                <span className="text-[10px] text-muted-foreground font-bold">Prompt follow-ups</span>
+                <span className="text-[10px] text-muted-foreground font-bold">
+                  {unresolvedAlertsCount} active
+                </span>
               </div>
             </div>
 
@@ -1509,20 +1621,12 @@ export function CaregiverDashboard({
                 7-Day Activity Trend
               </span>
               <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-                {[
-                  { day: "Mon", score: 80, color: "bg-primary" },
-                  { day: "Tue", score: 85, color: "bg-primary" },
-                  { day: "Wed", score: 78, color: "bg-primary" },
-                  { day: "Thu", score: 88, color: "bg-primary" },
-                  { day: "Fri", score: 82, color: "bg-primary" },
-                  { day: "Sat", score: 86, color: "bg-primary" },
-                  { day: "Sun", score: 84, color: "bg-primary" },
-                ].map((d) => (
-                  <div key={d.day} className="p-2 rounded-xl bg-card border border-border/80 space-y-1">
+                {weeklyDayStats.map((d, idx) => (
+                  <div key={`${d.day}-${idx}`} className="p-2 rounded-xl bg-card border border-border/80 space-y-1">
                     <span className="text-[10px] font-bold text-muted-foreground">{d.day}</span>
                     <div className="text-sm font-black text-foreground">{d.score}%</div>
                     <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
-                      <div className={`h-full ${d.color} rounded-full`} style={{ width: `${d.score}%` }} />
+                      <div className="h-full bg-primary rounded-full" style={{ width: `${d.score}%` }} />
                     </div>
                   </div>
                 ))}

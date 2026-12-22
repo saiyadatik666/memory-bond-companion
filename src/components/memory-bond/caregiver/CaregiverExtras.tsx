@@ -28,6 +28,7 @@ export function CaregiverExtrasSection({
   const [relationship, setRelationship] = useState("Family Caregiver");
   const [messageText, setMessageText] = useState("");
   const [recording, setRecording] = useState(false);
+  const [recordError, setRecordError] = useState<string | null>(null);
   const [audioDataUrl, setAudioDataUrl] = useState<string | null>(null);
   const [postcardSent, setPostcardSent] = useState(false);
   const mediaRef = useRef<MediaRecorder | null>(null);
@@ -78,6 +79,7 @@ export function CaregiverExtrasSection({
   }
 
   const toggleRecording = async () => {
+    setRecordError(null);
     if (recording) {
       try {
         mediaRef.current?.stop();
@@ -85,17 +87,25 @@ export function CaregiverExtrasSection({
       setRecording(false);
       return;
     }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setRecordError("Voice recording is not supported in this browser. You can still type a message.");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/mp4";
-      const rec = new MediaRecorder(stream, { mimeType: mime });
+      const mime = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       mediaRef.current = rec;
       chunksRef.current = [];
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       rec.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: mime });
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
         const reader = new FileReader();
         reader.onloadend = () => {
           if (typeof reader.result === "string") setAudioDataUrl(reader.result);
@@ -107,6 +117,7 @@ export function CaregiverExtrasSection({
       setRecording(true);
     } catch {
       setRecording(false);
+      setRecordError("Microphone permission denied or unavailable. Please allow microphone access to record your voice.");
     }
   };
 
@@ -209,6 +220,11 @@ export function CaregiverExtrasSection({
             rows={2}
             className="rounded-xl text-sm"
           />
+          {recordError && (
+            <p className="text-xs font-bold text-destructive bg-destructive/10 px-3 py-2 rounded-xl">
+              {recordError}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -217,10 +233,20 @@ export function CaregiverExtrasSection({
               className="h-11 px-4 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
             >
               {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              {recording ? "Stop Recording" : audioDataUrl ? "Re-record Audio" : "Record Voice Note"}
+              {recording ? "Stop Recording" : audioDataUrl ? "Re-record Voice" : "Record My Voice"}
             </Button>
             {audioDataUrl && (
-              <audio controls src={audioDataUrl} className="h-9 max-w-[170px]" />
+              <div className="flex items-center gap-1.5">
+                <audio controls src={audioDataUrl} className="h-9 max-w-[170px]" />
+                <button
+                  type="button"
+                  onClick={() => setAudioDataUrl(null)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                  aria-label="Remove voice recording"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             )}
             <Button
               type="submit"

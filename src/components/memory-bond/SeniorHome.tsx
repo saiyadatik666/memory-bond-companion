@@ -656,7 +656,26 @@ export function SeniorHome({
                   <p className="text-xs sm:text-sm text-[#486581] mt-0.5">{vp.message_text}</p>
                 </div>
                 {vp.audio_data_url ? (
-                  <audio controls src={vp.audio_data_url} className="h-9 max-w-[190px]" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        stopSpeaking();
+                        setPlayingWishId(vp.id);
+                        store.markVoicePostcardListened(vp.id);
+                        const audio = new Audio(vp.audio_data_url);
+                        audio.onended = () => setPlayingWishId((prev) => (prev === vp.id ? null : prev));
+                        audio.onerror = () => setPlayingWishId((prev) => (prev === vp.id ? null : prev));
+                        audio.play().catch(() => setPlayingWishId((prev) => (prev === vp.id ? null : prev)));
+                      }}
+                      className="h-10 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-black text-xs gap-1.5 cursor-pointer"
+                    >
+                      <Play className="h-4 w-4" aria-hidden="true" />
+                      {isHi ? "असली आवाज़ सुनें" : "Play Voice"}
+                    </Button>
+                    <audio controls src={vp.audio_data_url} className="h-9 max-w-[180px]" />
+                  </div>
                 ) : (
                   <Button
                     type="button"

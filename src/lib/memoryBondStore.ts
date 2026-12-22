@@ -19,6 +19,12 @@ import {
 } from "./cognitiveCareEngine";
 import { getActiveSession } from "./authGuards";
 import {
+  readPairingChannel,
+  writePairingChannel,
+  normalizePairingCode,
+  type PairedChannelPayload,
+} from "./pairingSync";
+import {
   canRecordDose,
   getLocalDateKey,
   getMedicineSlotStatuses,
@@ -480,6 +486,47 @@ export const getKey = (key: string): string => {
   const uid = getActiveUserId();
   return `${STORAGE_PREFIX}${uid}_${key}`;
 };
+
+export const isDemoUserId = (uid?: string): boolean => {
+  const id = String(uid ?? getActiveUserId()).trim();
+  return id === "guest" || id === "cg_demo_priya" || id === "senior_demo" || id.startsWith("demo_");
+};
+
+export const getActivePairingCode = (): string => {
+  if (typeof window === "undefined") return "";
+  try {
+    const session = getActiveSession();
+    if (session?.caregiverCode) return normalizePairingCode(session.caregiverCode);
+    const uid = getActiveUserId();
+    return normalizePairingCode(localStorage.getItem(`mb_cg_code_${uid}`));
+  } catch {
+    return "";
+  }
+};
+
+function loadScopedInitial<T>(
+  key: string,
+  demoValue: T,
+  freshValue: T,
+  pairingField?: keyof PairedChannelPayload
+): T {
+  try {
+    const saved = localStorage.getItem(getKey(key));
+    if (saved !== null) {
+      return JSON.parse(saved) as T;
+    }
+  } catch {
+    // ignore corrupt JSON
+  }
+  if (pairingField) {
+    const channel = readPairingChannel(getActivePairingCode());
+    const shared = channel?.[pairingField];
+    if (shared !== undefined) {
+      return shared as T;
+    }
+  }
+  return isDemoUserId() ? demoValue : freshValue;
+}
 
 export const getStoredItemWithFallback = (key: string): string | null => {
   if (typeof window === "undefined") return null;
@@ -1466,299 +1513,202 @@ export function useMemoryBondStore() {
 
   // Active Profile & Role
   const [profile, setProfile] = useState<Profile>(() => {
-    let base: Profile = DEMO_PROFILE;
+    const session = typeof window !== "undefined" ? getActiveSession() : null;
+    const isDemo = isDemoUserId(session?.userId);
+    let base: Profile = isDemo
+      ? DEMO_PROFILE
+      : {
+          ...DEMO_PROFILE,
+          id: session?.userId || "user",
+          full_name: session?.fullName || "Caregiver",
+          role: session?.role || "caregiver",
+          phone: "",
+          home_address: "",
+        };
     try {
       const saved = localStorage.getItem(getKey("profile"));
       if (saved) base = JSON.parse(saved);
     } catch {}
 
     // Synchronize strictly with verified authenticated session if one exists
-    if (typeof window !== "undefined") {
-      try {
-        const session = getActiveSession();
-        if (session?.role) {
-          base = {
-            ...base,
-            role: session.role,
-            full_name: session.fullName || base.full_name,
-          };
-        }
-      } catch {}
+    if (session?.role) {
+      base = {
+        ...base,
+        role: session.role,
+        full_name: session.fullName || base.full_name,
+      };
     }
     return base;
   });
 
   // Medicines (auto-attaches illustrative example strip photos for demo meds missing a photo!)
   const [medicines, setMedicines] = useState<Medicine[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("medicines"));
-      if (!saved) return DEMO_MEDICINES;
-      const parsed: Medicine[] = JSON.parse(saved);
-      if (!Array.isArray(parsed)) return DEMO_MEDICINES;
-      return parsed.map((m) => {
-        if (m.photo_url) return m;
-        if (m.id === "med-1") return { ...m, photo_url: "/images/medicines/amlodipine_example.jpg" };
-        if (m.id === "med-2") return { ...m, photo_url: "/images/medicines/donepezil_example.jpg" };
-        if (m.id === "med-3") return { ...m, photo_url: "/images/medicines/vitamin_example.jpg" };
-        return m;
-      });
-    } catch {
-      return DEMO_MEDICINES;
-    }
+    const initial = loadScopedInitial<Medicine[]>("medicines", DEMO_MEDICINES, [], "medicines");
+    if (!Array.isArray(initial)) return isDemoUserId() ? DEMO_MEDICINES : [];
+    return initial.map((m) => {
+      if (m.photo_url) return m;
+      if (m.id === "med-1") return { ...m, photo_url: "/images/medicines/amlodipine_example.jpg" };
+      if (m.id === "med-2") return { ...m, photo_url: "/images/medicines/donepezil_example.jpg" };
+      if (m.id === "med-3") return { ...m, photo_url: "/images/medicines/vitamin_example.jpg" };
+      return m;
+    });
   });
 
-  const [medicineLogs, setMedicineLogs] = useState<MedicineLog[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("medicine_logs"));
-      return saved ? JSON.parse(saved) : DEMO_MEDICINE_LOGS;
-    } catch {
-      return DEMO_MEDICINE_LOGS;
-    }
-  });
+  const [medicineLogs, setMedicineLogs] = useState<MedicineLog[]>(() =>
+    loadScopedInitial<MedicineLog[]>("medicine_logs", DEMO_MEDICINE_LOGS, [], "medicineLogs")
+  );
 
   // Reminders
-  const [reminders, setReminders] = useState<Reminder[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("reminders"));
-      return saved ? JSON.parse(saved) : DEMO_REMINDERS;
-    } catch {
-      return DEMO_REMINDERS;
-    }
-  });
+  const [reminders, setReminders] = useState<Reminder[]>(() =>
+    loadScopedInitial<Reminder[]>("reminders", DEMO_REMINDERS, [], "reminders")
+  );
 
   // Daily Routines
-  const [routines, setRoutines] = useState<DailyRoutine[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("routines"));
-      return saved ? JSON.parse(saved) : DEMO_ROUTINES;
-    } catch {
-      return DEMO_ROUTINES;
-    }
-  });
+  const [routines, setRoutines] = useState<DailyRoutine[]>(() =>
+    loadScopedInitial<DailyRoutine[]>("routines", DEMO_ROUTINES, [], "routines")
+  );
 
   // Appointments
-  const [appointments, setAppointments] = useState<Appointment[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("appointments"));
-      return saved ? JSON.parse(saved) : DEMO_APPOINTMENTS;
-    } catch {
-      return DEMO_APPOINTMENTS;
-    }
-  });
+  const [appointments, setAppointments] = useState<Appointment[]>(() =>
+    loadScopedInitial<Appointment[]>("appointments", DEMO_APPOINTMENTS, [], "appointments")
+  );
 
   // Memory Cues
-  const [memoryCues, setMemoryCues] = useState<MemoryCue[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("cues"));
-      return saved ? JSON.parse(saved) : DEMO_CUES;
-    } catch {
-      return DEMO_CUES;
-    }
-  });
+  const [memoryCues, setMemoryCues] = useState<MemoryCue[]>(() =>
+    loadScopedInitial<MemoryCue[]>("cues", DEMO_CUES, [])
+  );
 
   // Memory Journal
-  const [journal, setJournal] = useState<MemoryJournalItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("journal"));
-      return saved ? JSON.parse(saved) : DEMO_JOURNAL;
-    } catch {
-      return DEMO_JOURNAL;
-    }
-  });
+  const [journal, setJournal] = useState<MemoryJournalItem[]>(() =>
+    loadScopedInitial<MemoryJournalItem[]>("journal", DEMO_JOURNAL, [])
+  );
 
   // Emergency Contacts (auto-upgrades legacy broken Unsplash/neon stock URLs in saved cache!)
   const [contacts, setContacts] = useState<EmergencyContact[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("contacts"));
-      if (!saved) return DEMO_EMERGENCY_CONTACTS;
-      const parsed: EmergencyContact[] = JSON.parse(saved);
-      if (!Array.isArray(parsed)) return DEMO_EMERGENCY_CONTACTS;
-      return parsed.map((c) => {
-        if (c.photo_url?.includes("photo-1543332164-6e82f355badc") || c.id === "em-3" && c.photo_url?.includes("unsplash.com")) {
-          return {
-            ...c,
-            photo_url: "/images/family/aarav.jpg",
-            voice_memory: c.voice_memory?.includes("इसे आपके साथ खेलना")
-              ? "यह आपके पोते आरव हैं। वे रविवार को मिलने आते हैं और स्कूल की कहानियाँ व चित्र आपके साथ साझा करते हैं।"
-              : c.voice_memory,
-          };
-        }
-        if (c.id === "em-1" && c.photo_url?.includes("photo-1573496359142")) {
-          return { ...c, photo_url: "/images/family/sunita.jpg" };
-        }
-        if (c.id === "em-2" && c.photo_url?.includes("photo-1507003211169")) {
-          return { ...c, photo_url: "/images/family/rahul.jpg" };
-        }
-        if (c.id === "em-4" && (c.photo_url?.includes("unsplash.com") || c.photo_url?.includes("w=300"))) {
-          return { ...c, photo_url: "/images/family/dr_barua.jpg" };
-        }
-        return c;
-      });
-    } catch {
-      return DEMO_EMERGENCY_CONTACTS;
-    }
+    const initial = loadScopedInitial<EmergencyContact[]>("contacts", DEMO_EMERGENCY_CONTACTS, [], "contacts");
+    if (!Array.isArray(initial)) return isDemoUserId() ? DEMO_EMERGENCY_CONTACTS : [];
+    return initial.map((c) => {
+      if (c.photo_url?.includes("photo-1543332164-6e82f355badc") || (c.id === "em-3" && c.photo_url?.includes("unsplash.com"))) {
+        return {
+          ...c,
+          photo_url: "/images/family/aarav.jpg",
+          voice_memory: c.voice_memory?.includes("इसे आपके साथ खेलना")
+            ? "यह आपके पोते आरव हैं। वे रविवार को मिलने आते हैं और स्कूल की कहानियाँ व चित्र आपके साथ साझा करते हैं।"
+            : c.voice_memory,
+        };
+      }
+      if (c.id === "em-1" && c.photo_url?.includes("photo-1573496359142")) {
+        return { ...c, photo_url: "/images/family/sunita.jpg" };
+      }
+      if (c.id === "em-2" && c.photo_url?.includes("photo-1507003211169")) {
+        return { ...c, photo_url: "/images/family/rahul.jpg" };
+      }
+      if (c.id === "em-4" && (c.photo_url?.includes("unsplash.com") || c.photo_url?.includes("w=300"))) {
+        return { ...c, photo_url: "/images/family/dr_barua.jpg" };
+      }
+      return c;
+    });
   });
 
   // SOS Events
-  const [sosEvents, setSosEvents] = useState<SosEvent[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("sos_events"));
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [sosEvents, setSosEvents] = useState<SosEvent[]>(() =>
+    loadScopedInitial<SosEvent[]>("sos_events", [], [])
+  );
 
   // Game Sessions
-  const [gameSessions, setGameSessions] = useState<GameSession[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("game_sessions"));
-      return saved ? JSON.parse(saved) : DEMO_GAME_SESSIONS;
-    } catch {
-      return DEMO_GAME_SESSIONS;
-    }
-  });
+  const [gameSessions, setGameSessions] = useState<GameSession[]>(() =>
+    loadScopedInitial<GameSession[]>("game_sessions", DEMO_GAME_SESSIONS, [], "gameSessions")
+  );
 
   // Notifications
-  const [notifications, setNotifications] = useState<AppNotification[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("notifications"));
-      return saved ? JSON.parse(saved) : DEMO_NOTIFICATIONS;
-    } catch {
-      return DEMO_NOTIFICATIONS;
-    }
-  });
+  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
+    loadScopedInitial<AppNotification[]>("notifications", DEMO_NOTIFICATIONS, [])
+  );
 
   // Caregiver Links
-  const [caregiverLinks, setCaregiverLinks] = useState<CaregiverLink[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("caregiver_links"));
-      return saved ? JSON.parse(saved) : DEMO_CAREGIVER_LINKS;
-    } catch {
-      return DEMO_CAREGIVER_LINKS;
-    }
-  });
+  const [caregiverLinks, setCaregiverLinks] = useState<CaregiverLink[]>(() =>
+    loadScopedInitial<CaregiverLink[]>("caregiver_links", DEMO_CAREGIVER_LINKS, [])
+  );
 
   // Daily Routine Calls
-  const [routineCalls, setRoutineCalls] = useState<DailyRoutineCallSession[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("routine_calls"));
-      return saved ? JSON.parse(saved) : DEMO_ROUTINE_CALLS;
-    } catch {
-      return DEMO_ROUTINE_CALLS;
-    }
-  });
+  const [routineCalls, setRoutineCalls] = useState<DailyRoutineCallSession[]>(() =>
+    loadScopedInitial<DailyRoutineCallSession[]>("routine_calls", DEMO_ROUTINE_CALLS, [])
+  );
 
   // Social Engagement Posts
-  const [socialFeed, setSocialFeed] = useState<SocialPost[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("social_feed"));
-      return saved ? JSON.parse(saved) : DEMO_SOCIAL_POSTS;
-    } catch {
-      return DEMO_SOCIAL_POSTS;
-    }
-  });
+  const [socialFeed, setSocialFeed] = useState<SocialPost[]>(() =>
+    loadScopedInitial<SocialPost[]>("social_feed", DEMO_SOCIAL_POSTS, [])
+  );
 
   // Clinical Notes (Healthcare Worker)
-  const [clinicalNotes, setClinicalNotes] = useState<ClinicalNote[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("clinical_notes"));
-      return saved ? JSON.parse(saved) : DEMO_CLINICAL_NOTES;
-    } catch {
-      return DEMO_CLINICAL_NOTES;
-    }
-  });
+  const [clinicalNotes, setClinicalNotes] = useState<ClinicalNote[]>(() =>
+    loadScopedInitial<ClinicalNote[]>("clinical_notes", DEMO_CLINICAL_NOTES, [])
+  );
 
   // Offline Sync Queue
-  const [syncQueue, setSyncQueue] = useState<OfflineSyncItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("sync_queue"));
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [syncQueue, setSyncQueue] = useState<OfflineSyncItem[]>(() =>
+    loadScopedInitial<OfflineSyncItem[]>("sync_queue", [], [])
+  );
 
   // Reminder Escalation Tracker (Stage 1: Sent -> Stage 2: Second Notice -> Stage 3: Caregiver Escalated)
-  const [reminderEscalations, setReminderEscalations] = useState<ReminderEscalation[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("reminder_escalations"));
-      return saved ? JSON.parse(saved) : DEMO_REMINDER_ESCALATIONS;
-    } catch {
-      return DEMO_REMINDER_ESCALATIONS;
-    }
-  });
+  const [reminderEscalations, setReminderEscalations] = useState<ReminderEscalation[]>(() =>
+    loadScopedInitial<ReminderEscalation[]>("reminder_escalations", DEMO_REMINDER_ESCALATIONS, [])
+  );
 
   // Audit Log for sensitive patient privacy compliance
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("audit_log"));
-      return saved ? JSON.parse(saved) : DEMO_AUDIT_LOG;
-    } catch {
-      return DEMO_AUDIT_LOG;
-    }
-  });
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(() =>
+    loadScopedInitial<AuditLogEntry[]>("audit_log", DEMO_AUDIT_LOG, [])
+  );
 
   // Hydration Tracking State (SIH 2026 Section 13)
   const [hydrationGlasses, setHydrationGlasses] = useState<number>(() => {
     try {
       const saved = localStorage.getItem(getKey("hydration_glasses"));
-      return saved ? parseInt(saved, 10) : 4;
-    } catch {
-      return 4;
-    }
+      if (saved !== null) return parseInt(saved, 10) || 0;
+    } catch {}
+    const channel = readPairingChannel(getActivePairingCode());
+    if (typeof channel?.hydrationGlasses === "number") return channel.hydrationGlasses;
+    return isDemoUserId() ? 4 : 0;
   });
 
   const [hydrationTarget, setHydrationTarget] = useState<number>(() => {
     try {
       const saved = localStorage.getItem(getKey("hydration_target"));
-      return saved ? parseInt(saved, 10) : 6;
-    } catch {
-      return 6;
-    }
+      if (saved !== null) return parseInt(saved, 10) || 8;
+    } catch {}
+    const channel = readPairingChannel(getActivePairingCode());
+    if (typeof channel?.hydrationTarget === "number") return channel.hydrationTarget;
+    return isDemoUserId() ? 6 : 8;
   });
 
   // Memory Stories (SIH 2026 Section 22)
-  const [memoryStories, setMemoryStories] = useState<MemoryStory[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("memory_stories"));
-      return saved ? JSON.parse(saved) : DEMO_MEMORY_STORIES;
-    } catch {
-      return DEMO_MEMORY_STORIES;
-    }
-  });
+  const [memoryStories, setMemoryStories] = useState<MemoryStory[]>(() =>
+    loadScopedInitial<MemoryStory[]>("memory_stories", DEMO_MEMORY_STORIES, [])
+  );
 
   // Multi-Senior Monitoring for Caregivers & Healthcare Workers (SIH 2026 Section 16 & 19)
-  const [assignedSeniors, setAssignedSeniors] = useState<AssignedSenior[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("assigned_seniors"));
-      return saved ? JSON.parse(saved) : DEMO_ASSIGNED_SENIORS;
-    } catch {
-      return DEMO_ASSIGNED_SENIORS;
-    }
-  });
+  const [assignedSeniors, setAssignedSeniors] = useState<AssignedSenior[]>(() =>
+    loadScopedInitial<AssignedSenior[]>("assigned_seniors", DEMO_ASSIGNED_SENIORS, [])
+  );
 
   // Sync Timestamp & Status (SIH 2026 Section 26)
-  const [lastSyncTime, setLastSyncTime] = useState<string>("2 minutes ago");
+  const [lastSyncTime, setLastSyncTime] = useState<string>("Just now");
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "success" | "error">("idle");
 
   // Caregiver Active Alerts System (Medicine, Activity, Appointment)
-  const [alerts, setAlerts] = useState<CaregiverAlertItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("caregiver_alerts_list"));
-      return saved ? JSON.parse(saved) : DEMO_ALERTS;
-    } catch {
-      return DEMO_ALERTS;
-    }
-  });
+  const [alerts, setAlerts] = useState<CaregiverAlertItem[]>(() =>
+    loadScopedInitial<CaregiverAlertItem[]>("caregiver_alerts_list", DEMO_ALERTS, [], "alerts")
+  );
 
   // Daily Mood Check-In ("happy" | "good" | "okay" | "worried" | "sad")
   const [todaysMood, setTodaysMoodState] = useState<string>(() => {
     try {
-      return localStorage.getItem(getKey("todays_mood")) || "happy";
-    } catch {
-      return "happy";
-    }
+      const saved = localStorage.getItem(getKey("todays_mood"));
+      if (saved !== null) return saved;
+    } catch {}
+    const channel = readPairingChannel(getActivePairingCode());
+    if (channel?.todaysMood) return channel.todaysMood;
+    return isDemoUserId() ? "happy" : "good";
   });
 
   // Dynamic AI Adaptive Feedback
@@ -1768,73 +1718,67 @@ export function useMemoryBondStore() {
     recommendation: string;
     adjustment: "increased" | "maintained" | "reduced";
     timestamp?: string;
-  }>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("last_adaptive_feedback"));
-      return saved
-        ? JSON.parse(saved)
-        : {
-            previousAccuracy: 74,
-            currentAccuracy: 82,
-            recommendation: "Difficulty increased slightly for your next activity based on your high accuracy & prompt response.",
-            adjustment: "increased",
-            timestamp: new Date().toISOString(),
-          };
-    } catch {
-      return {
+  }>(() =>
+    loadScopedInitial(
+      "last_adaptive_feedback",
+      {
         previousAccuracy: 74,
         currentAccuracy: 82,
         recommendation: "Difficulty increased slightly for your next activity based on your high accuracy & prompt response.",
-        adjustment: "increased",
+        adjustment: "increased" as const,
         timestamp: new Date().toISOString(),
-      };
-    }
-  });
+      },
+      {
+        previousAccuracy: 0,
+        currentAccuracy: 0,
+        recommendation: "Complete a gentle memory activity to see personalized adaptive pacing.",
+        adjustment: "maintained" as const,
+        timestamp: new Date().toISOString(),
+      }
+    )
+  );
 
   // Health Measurements (Blood Pressure, Blood Sugar, Vitals)
-  const [healthMeasurements, setHealthMeasurements] = useState<HealthMeasurement[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("health_measurements"));
-      return saved ? JSON.parse(saved) : DEMO_HEALTH_MEASUREMENTS;
-    } catch {
-      return DEMO_HEALTH_MEASUREMENTS;
-    }
-  });
+  const [healthMeasurements, setHealthMeasurements] = useState<HealthMeasurement[]>(() =>
+    loadScopedInitial<HealthMeasurement[]>("health_measurements", DEMO_HEALTH_MEASUREMENTS, [], "healthMeasurements")
+  );
 
   // Family Voice Postcards
-  const [voicePostcards, setVoicePostcards] = useState<VoicePostcard[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("voice_postcards"));
-      if (saved) return JSON.parse(saved);
-    } catch { /* use seed */ }
-    return [
-      {
-        id: "vp-1",
-        from_name: "Priya",
-        relationship: "Daughter",
-        message_text: "Good morning Papa! Remember to take your morning tablet after breakfast with warm water. I will call you tonight at 8 PM.",
-        created_at: new Date().toISOString(),
-        listened: false,
-      },
-    ];
-  });
+  const [voicePostcards, setVoicePostcards] = useState<VoicePostcard[]>(() =>
+    loadScopedInitial<VoicePostcard[]>(
+      "voice_postcards",
+      [
+        {
+          id: "vp-1",
+          from_name: "Priya",
+          relationship: "Daughter",
+          message_text: "Good morning Papa! Remember to take your morning tablet after breakfast with warm water. I will call you tonight at 8 PM.",
+          created_at: new Date().toISOString(),
+          listened: false,
+        },
+      ],
+      [],
+      "voicePostcards"
+    )
+  );
 
   // Multi-Caregiver Shift Handover Notes
-  const [handoverNotes, setHandoverNotes] = useState<ShiftHandoverNote[]>(() => {
-    try {
-      const saved = localStorage.getItem(getKey("handover_notes"));
-      if (saved) return JSON.parse(saved);
-    } catch { /* use seed */ }
-    return [
-      {
-        id: "hn-1",
-        author_name: "Sunita Sharma",
-        role: "Primary Caregiver",
-        note: "Morning BP normal and breakfast completed on time. Evening balcony walk planned at 4:30 PM.",
-        created_at: new Date().toISOString(),
-      },
-    ];
-  });
+  const [handoverNotes, setHandoverNotes] = useState<ShiftHandoverNote[]>(() =>
+    loadScopedInitial<ShiftHandoverNote[]>(
+      "handover_notes",
+      [
+        {
+          id: "hn-1",
+          author_name: "Sunita Sharma",
+          role: "Primary Caregiver",
+          note: "Morning BP normal and breakfast completed on time. Evening balcony walk planned at 4:30 PM.",
+          created_at: new Date().toISOString(),
+        },
+      ],
+      [],
+      "handoverNotes"
+    )
+  );
 
   // Apna Gaon / Apna Sheher Custom Cultural Memories
   const [customCulturalMemories, setCustomCulturalMemories] = useState<CustomCulturalMemory[]>(() => {
@@ -1890,10 +1834,71 @@ export function useMemoryBondStore() {
       localStorage.setItem(getKey("handover_notes"), JSON.stringify(handoverNotes));
       localStorage.setItem(getKey("custom_cultural_memories"), JSON.stringify(customCulturalMemories));
       localStorage.setItem(getKey("yoga_exercises"), JSON.stringify(yogaExercises));
+
+      const pairingCode = getActivePairingCode();
+      if (pairingCode) {
+        const session = getActiveSession();
+        const channelPatch: Partial<PairedChannelPayload> = {
+          medicines,
+          medicineLogs,
+          reminders,
+          routines,
+          appointments,
+          contacts,
+          voicePostcards,
+          handoverNotes,
+          hydrationGlasses,
+          hydrationTarget,
+          alerts,
+          healthMeasurements,
+          gameSessions,
+          todaysMood,
+        };
+        if (session?.role === "senior") {
+          channelPatch.connectedSenior = {
+            id: session.userId,
+            name: profile.full_name || session.fullName || "Senior",
+            age: parseInt(profile.age_range || "68", 10) || 68,
+            region: profile.selected_state || profile.selected_ner_state || "India",
+            language: profile.language || "en",
+            connectedAt: new Date().toISOString(),
+          };
+        } else if (session?.role === "caregiver") {
+          channelPatch.caregiverName = profile.full_name || session.fullName || "Caregiver";
+        }
+        writePairingChannel(pairingCode, channelPatch);
+      }
     } catch (e) {
       console.warn("LocalStorage save error:", e);
     }
   }, [profile, medicines, medicineLogs, reminders, routines, appointments, memoryCues, journal, contacts, sosEvents, gameSessions, notifications, caregiverLinks, routineCalls, socialFeed, clinicalNotes, syncQueue, reminderEscalations, auditLog, hydrationGlasses, hydrationTarget, memoryStories, assignedSeniors, alerts, todaysMood, lastAdaptiveFeedback, healthMeasurements, voicePostcards, handoverNotes, customCulturalMemories, yogaExercises]);
+
+  // Cross-tab real-time sync when paired Caregiver or Senior updates shared data
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onStorage = (e: StorageEvent) => {
+      const pairingCode = getActivePairingCode();
+      if (!pairingCode || !e.key || e.key !== `mb_pair_channel_${pairingCode}`) return;
+      const channel = readPairingChannel(pairingCode);
+      if (!channel) return;
+      if (Array.isArray(channel.medicines)) setMedicines(channel.medicines as Medicine[]);
+      if (Array.isArray(channel.medicineLogs)) setMedicineLogs(channel.medicineLogs as MedicineLog[]);
+      if (Array.isArray(channel.reminders)) setReminders(channel.reminders as Reminder[]);
+      if (Array.isArray(channel.routines)) setRoutines(channel.routines as DailyRoutine[]);
+      if (Array.isArray(channel.appointments)) setAppointments(channel.appointments as Appointment[]);
+      if (Array.isArray(channel.contacts)) setContacts(channel.contacts as EmergencyContact[]);
+      if (Array.isArray(channel.voicePostcards)) setVoicePostcards(channel.voicePostcards as VoicePostcard[]);
+      if (Array.isArray(channel.handoverNotes)) setHandoverNotes(channel.handoverNotes as ShiftHandoverNote[]);
+      if (typeof channel.hydrationGlasses === "number") setHydrationGlasses(channel.hydrationGlasses);
+      if (typeof channel.hydrationTarget === "number") setHydrationTarget(channel.hydrationTarget);
+      if (Array.isArray(channel.alerts)) setAlerts(channel.alerts as CaregiverAlertItem[]);
+      if (Array.isArray(channel.healthMeasurements)) setHealthMeasurements(channel.healthMeasurements as HealthMeasurement[]);
+      if (Array.isArray(channel.gameSessions)) setGameSessions(channel.gameSessions as GameSession[]);
+      if (channel.todaysMood) setTodaysMoodState(channel.todaysMood);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Network online/offline listener with automatic sync flush
   useEffect(() => {
@@ -3215,18 +3220,18 @@ export function useMemoryBondStore() {
             language: profile.language || "English",
             status: "stable",
             statusLabel: "Activity Status: Normal",
-            medicineTaken: 2,
-            medicineTotal: 2,
-            hydrationGlasses: hydrationGlasses || 4,
-            hydrationTarget: hydrationTarget || 6,
-            routinesDone: 5,
-            routinesTotal: 6,
-            gamesCompleted: 2,
+            medicineTaken: 0,
+            medicineTotal: medicines.length,
+            hydrationGlasses,
+            hydrationTarget,
+            routinesDone: 0,
+            routinesTotal: routines.length,
+            gamesCompleted: gameSessions.length,
             lastActive: "Just now",
             lastSync: "Just now",
             alertsCount: 0,
-            cesScore: 78,
-            trend: "improving",
+            cesScore: gameSessions.length > 0 ? 75 : 0,
+            trend: "stable",
           };
 
           if (existingIndex >= 0) {
@@ -3245,11 +3250,21 @@ export function useMemoryBondStore() {
             registered.push(cleanCode);
             localStorage.setItem("mb_registered_caregiver_codes", JSON.stringify(registered));
           }
+          writePairingChannel(cleanCode, {
+            connectedSenior: {
+              id: getActiveUserId(),
+              name: profile.full_name || "Senior",
+              age: parseInt(profile.age_range || "68", 10) || 68,
+              region: profile.selected_state || profile.selected_ner_state || "India",
+              language: profile.language || "en",
+              connectedAt: new Date().toISOString(),
+            },
+          });
         } catch (e) {
           console.warn("Could not save linked caregiver code to localStorage", e);
         }
       },
-      [profile, hydrationGlasses, hydrationTarget]
+      [profile, hydrationGlasses, hydrationTarget, medicines.length, routines.length, gameSessions.length]
     ),
 
     // Daily Routine Call
@@ -3351,64 +3366,128 @@ export function useMemoryBondStore() {
     reloadUserData: useCallback(() => {
       try {
         const session = getActiveSession();
+        const isDemo = isDemoUserId(session?.userId);
 
         // Reload Profile
-        let baseProf: Profile = DEMO_PROFILE;
+        let baseProf: Profile = isDemo
+          ? DEMO_PROFILE
+          : {
+              ...DEMO_PROFILE,
+              id: session?.userId || "user",
+              full_name: session?.fullName || "Caregiver",
+              role: session?.role || "caregiver",
+              phone: "",
+              home_address: "",
+            };
         const savedProf = localStorage.getItem(getKey("profile"));
         if (savedProf) {
           try {
             baseProf = JSON.parse(savedProf);
           } catch {}
-        } else if (session) {
+        }
+        if (session) {
           baseProf = {
-            ...DEMO_PROFILE,
+            ...baseProf,
             id: session.userId,
-            full_name: session.fullName || DEMO_PROFILE.full_name,
+            full_name: session.fullName || baseProf.full_name,
             role: session.role,
           };
         }
         setProfile(baseProf);
 
-        // Reload Medicines
-        const savedMeds = localStorage.getItem(getKey("medicines"));
-        if (savedMeds) {
-          try { setMedicines(JSON.parse(savedMeds)); } catch {}
-        }
+        // Reload all data slices strictly scoped to active account (or paired channel)
+        setMedicines(loadScopedInitial<Medicine[]>("medicines", DEMO_MEDICINES, [], "medicines"));
+        setMedicineLogs(loadScopedInitial<MedicineLog[]>("medicine_logs", DEMO_MEDICINE_LOGS, [], "medicineLogs"));
+        setReminders(loadScopedInitial<Reminder[]>("reminders", DEMO_REMINDERS, [], "reminders"));
+        setRoutines(loadScopedInitial<DailyRoutine[]>("routines", DEMO_ROUTINES, [], "routines"));
+        setAppointments(loadScopedInitial<Appointment[]>("appointments", DEMO_APPOINTMENTS, [], "appointments"));
+        setMemoryCues(loadScopedInitial<MemoryCue[]>("cues", DEMO_CUES, []));
+        setJournal(loadScopedInitial<MemoryJournalItem[]>("journal", DEMO_JOURNAL, []));
+        setContacts(loadScopedInitial<EmergencyContact[]>("contacts", DEMO_EMERGENCY_CONTACTS, [], "contacts"));
+        setSosEvents(loadScopedInitial<SosEvent[]>("sos_events", [], []));
+        setGameSessions(loadScopedInitial<GameSession[]>("game_sessions", DEMO_GAME_SESSIONS, [], "gameSessions"));
+        setNotifications(loadScopedInitial<AppNotification[]>("notifications", DEMO_NOTIFICATIONS, []));
+        setCaregiverLinks(loadScopedInitial<CaregiverLink[]>("caregiver_links", DEMO_CAREGIVER_LINKS, []));
+        setRoutineCalls(loadScopedInitial<DailyRoutineCallSession[]>("routine_calls", DEMO_ROUTINE_CALLS, []));
+        setSocialFeed(loadScopedInitial<SocialPost[]>("social_feed", DEMO_SOCIAL_POSTS, []));
+        setClinicalNotes(loadScopedInitial<ClinicalNote[]>("clinical_notes", DEMO_CLINICAL_NOTES, []));
+        setAlerts(loadScopedInitial<CaregiverAlertItem[]>("caregiver_alerts_list", DEMO_ALERTS, [], "alerts"));
+        setHealthMeasurements(loadScopedInitial<HealthMeasurement[]>("health_measurements", DEMO_HEALTH_MEASUREMENTS, [], "healthMeasurements"));
+        setVoicePostcards(
+          loadScopedInitial<VoicePostcard[]>(
+            "voice_postcards",
+            [
+              {
+                id: "vp-1",
+                from_name: "Priya",
+                relationship: "Daughter",
+                message_text: "Good morning Papa! Remember to take your morning tablet after breakfast with warm water. I will call you tonight at 8 PM.",
+                created_at: new Date().toISOString(),
+                listened: false,
+              },
+            ],
+            [],
+            "voicePostcards"
+          )
+        );
+        setHandoverNotes(loadScopedInitial<ShiftHandoverNote[]>("handover_notes", [], [], "handoverNotes"));
+        setMemoryStories(loadScopedInitial<MemoryStory[]>("memory_stories", DEMO_MEMORY_STORIES, []));
 
-        // Reload Reminders
-        const savedRems = localStorage.getItem(getKey("reminders"));
-        if (savedRems) {
-          try { setReminders(JSON.parse(savedRems)); } catch {}
-        }
+        // Hydration & Mood
+        const channel = readPairingChannel(getActivePairingCode());
+        const savedGlasses = localStorage.getItem(getKey("hydration_glasses"));
+        setHydrationGlasses(
+          savedGlasses !== null
+            ? parseInt(savedGlasses, 10) || 0
+            : typeof channel?.hydrationGlasses === "number"
+              ? channel.hydrationGlasses
+              : isDemo
+                ? 4
+                : 0
+        );
+        const savedTarget = localStorage.getItem(getKey("hydration_target"));
+        setHydrationTarget(
+          savedTarget !== null
+            ? parseInt(savedTarget, 10) || 8
+            : typeof channel?.hydrationTarget === "number"
+              ? channel.hydrationTarget
+              : isDemo
+                ? 6
+                : 8
+        );
+        const savedMood = localStorage.getItem(getKey("todays_mood"));
+        setTodaysMoodState(savedMood ?? channel?.todaysMood ?? (isDemo ? "happy" : "good"));
 
-        // Reload Routines
-        const savedRoutines = localStorage.getItem(getKey("routines"));
-        if (savedRoutines) {
-          try { setRoutines(JSON.parse(savedRoutines)); } catch {}
-        }
-
-        // Reload Appointments
-        const savedAppts = localStorage.getItem(getKey("appointments"));
-        if (savedAppts) {
-          try { setAppointments(JSON.parse(savedAppts)); } catch {}
-        }
-
-        // Reload Cues
-        const savedCues = localStorage.getItem(getKey("cues"));
-        if (savedCues) {
-          try { setMemoryCues(JSON.parse(savedCues)); } catch {}
-        }
-
-        // Reload Contacts
-        const savedContacts = localStorage.getItem(getKey("contacts"));
-        if (savedContacts) {
-          try { setContacts(JSON.parse(savedContacts)); } catch {}
-        }
-
-        // Reload Journal
-        const savedJournal = localStorage.getItem(getKey("journal"));
-        if (savedJournal) {
-          try { setJournal(JSON.parse(savedJournal)); } catch {}
+        // Assigned seniors: merge connected senior from shared pairing channel if present
+        const loadedSeniors = loadScopedInitial<AssignedSenior[]>("assigned_seniors", DEMO_ASSIGNED_SENIORS, []);
+        if (channel?.connectedSenior && !loadedSeniors.some((s) => s.id === channel.connectedSenior!.id)) {
+          const cs = channel.connectedSenior;
+          setAssignedSeniors([
+            {
+              id: cs.id,
+              name: cs.name,
+              age: cs.age || 68,
+              region: cs.region || "India",
+              language: cs.language || "en",
+              status: "stable",
+              statusLabel: "Connected Senior",
+              medicineTaken: 0,
+              medicineTotal: 0,
+              hydrationGlasses: typeof channel.hydrationGlasses === "number" ? channel.hydrationGlasses : 0,
+              hydrationTarget: typeof channel.hydrationTarget === "number" ? channel.hydrationTarget : 8,
+              routinesDone: 0,
+              routinesTotal: 0,
+              gamesCompleted: 0,
+              lastActive: "Just now",
+              lastSync: "Live",
+              alertsCount: 0,
+              cesScore: 0,
+              trend: "stable",
+            },
+            ...loadedSeniors,
+          ]);
+        } else {
+          setAssignedSeniors(loadedSeniors);
         }
       } catch (err) {
         console.error("[Store] reloadUserData error:", err);

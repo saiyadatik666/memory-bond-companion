@@ -522,7 +522,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
       setLinkingSuccess(successMsg);
 
       saveActiveSession({
-        userId: `senior_${Date.now()}`,
+        userId: `senior_linked_${Date.now()}`,
         role: "senior",
         fullName: seniorName.trim() || store.profile.full_name || "Meena Patel",
         caregiverCode: cleanCode,
@@ -537,6 +537,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
         interests: seniorInterests,
       });
       store.setRole("senior");
+      store.reloadUserData?.();
 
       setTimeout(() => {
         onAuthenticated("senior");
@@ -552,7 +553,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   // DIRECT SENIOR ENTRY
   const handleDirectSeniorContinue = () => {
     if (isLinking) return;
-    const seniorId = `senior_${Date.now()}`;
+    const seniorId = "senior_demo";
     const name = seniorName.trim() || "Meena Patel";
 
     saveActiveSession({
