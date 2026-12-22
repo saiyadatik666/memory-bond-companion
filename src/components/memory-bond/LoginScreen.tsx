@@ -480,12 +480,12 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     });
     localStorage.setItem("mb_welcome_completed", "true");
 
+    store.resetToDemoData?.();
     store.updateProfile({
       full_name: "Priya Patel (Caregiver)",
       role: "caregiver",
     });
     store.setRole("caregiver");
-    store.reloadUserData?.();
 
     setSuccessMessage("Opening Caregiver Dashboard for Priya Patel...");
     setTimeout(() => {
@@ -568,6 +568,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     });
     localStorage.setItem("mb_welcome_completed", "true");
 
+    store.resetToDemoData?.();
     store.updateProfile({
       full_name: name,
       role: "senior",

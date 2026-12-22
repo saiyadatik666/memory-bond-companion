@@ -298,7 +298,187 @@ export function CaregiverDashboard({
 
   return (
     <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6 select-none box-border">
-      {/* SECTION 25: CAREGIVER HOME — MEENA PATEL TODAY'S OVERVIEW */}
+      {/* 1. CAREGIVER UNIQUE QR + PAIRING IDENTITY (Very Top) */}
+      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-8 shadow-xs space-y-5">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-3 max-w-xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-[#EBF3FC] text-[#1E6FD9] border border-[#D0E2FF] flex items-center gap-1.5">
+                <QrCode className="h-3.5 w-3.5" /> {t("caregiverPairingIdentity") || "Caregiver Pairing Identity"}
+              </span>
+              <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> {t("secureLinkActive") || "Secure Link Active"}
+              </span>
+            </div>
+            <h3 className="text-xl sm:text-2xl font-black text-[#0F243E]">
+              {t("uniqueSeniorLinkingQrCode") || "Unique Senior Linking QR & Code"}
+            </h3>
+            <p className="text-sm text-[#5B728D] leading-relaxed">
+              {t("shareQrCodeDesc") || "Share this unique QR code or connection code to securely link your elderly family member's device. When they scan this code from their login screen, their account links exclusively to your caregiver profile."}
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2]">
+                <span className="text-xs text-[#5B728D] font-bold">{t("pairingCode") || "Pairing Code:"}</span>
+                <span className="font-mono font-black text-lg text-[#1E6FD9] tracking-wider">
+                  {caregiverUniqueCode}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleCopyCaregiverCode}
+                className="h-11 rounded-2xl text-xs gap-1.5 font-bold cursor-pointer hover:border-[#1E6FD9]"
+              >
+                <Copy className="h-4 w-4" />
+                {copiedCode ? (t("copiedToClipboard") || "Copied to Clipboard!") : (t("copyCode") || "Copy Code")}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center gap-2 p-4 rounded-3xl bg-[#F8FAFC] border border-[#DCE6F2] shrink-0">
+            <QRCodeDisplay value={signedPairingToken || caregiverUniqueCode} size={180} />
+            <span className="text-[11px] font-bold text-[#5B728D] tracking-wide">
+              {t("scanFromSeniorLogin") || "Scan from Senior Login"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. CAREGIVER TASK LIST (Select All + Delete Selected + Add Task) */}
+      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-7 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#EBF3FC] border border-[#D0E2FF] text-[#1E6FD9] flex items-center justify-center shrink-0">
+              <ClipboardList className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-lg sm:text-xl font-black text-[#0F243E]">
+                Caregiver Task List
+              </h3>
+              <p className="text-xs text-[#5B728D] font-medium">
+                Manage daily care tasks & reminders — synced live with your connected senior
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {taskItems.length > 0 && (
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#DCE6F2] bg-[#F8FAFC] text-xs font-bold text-[#0F243E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allTasksSelected}
+                  onChange={handleToggleSelectAllTasks}
+                  aria-label="Select all tasks"
+                  className="h-4 w-4 rounded border-slate-300 text-[#1E6FD9] cursor-pointer"
+                />
+                <span>{allTasksSelected ? "Deselect All" : "Select All"} ({taskItems.length})</span>
+              </label>
+            )}
+            {selectedTaskIds.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                onClick={handleDeleteSelectedTasks}
+                className="h-9 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Selected ({selectedTaskIds.length})
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Add Task Form */}
+        <form onSubmit={handleAddCaregiverTask} className="flex flex-col sm:flex-row gap-2">
+          <Input
+            value={newTaskTitle}
+            onChange={(e) => setNewTaskTitle(e.target.value)}
+            placeholder="Add a care task or reminder (e.g. Evening walk at 5 PM)..."
+            className="h-11 rounded-xl text-sm flex-1 bg-[#F8FAFC] border-[#DCE6F2]"
+          />
+          <Input
+            type="time"
+            value={newTaskTime}
+            onChange={(e) => setNewTaskTime(e.target.value)}
+            className="h-11 w-full sm:w-36 rounded-xl text-sm bg-[#F8FAFC] border-[#DCE6F2]"
+          />
+          <Button
+            type="submit"
+            disabled={!newTaskTitle.trim()}
+            className="h-11 px-5 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer shrink-0"
+          >
+            <Plus className="h-4 w-4" /> Add Task
+          </Button>
+        </form>
+
+        {/* Task Rows with Individual Checkboxes & Delete */}
+        {taskItems.length === 0 ? (
+          <div className="p-5 rounded-2xl border border-dashed border-[#DCE6F2] bg-[#F8FAFC] text-center text-xs font-semibold text-[#5B728D]">
+            No tasks added yet. Add a task above to schedule care for your senior.
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {taskItems.map((task) => {
+              const isChecked = selectedTaskIds.includes(task.id);
+              const isDoneToday = task.last_done === todayStr;
+              return (
+                <div
+                  key={task.id}
+                  className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                    isChecked ? "border-[#1E6FD9] bg-[#EBF3FC]/50" : "border-[#E8EEF5] bg-[#F8FAFC]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => handleToggleSelectTask(task.id)}
+                      aria-label={`Select task ${task.title}`}
+                      className="h-4 w-4 rounded border-slate-300 text-[#1E6FD9] cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-sm font-bold truncate ${isDoneToday ? "line-through text-[#64748B]" : "text-[#0F243E]"}`}>
+                        {task.title}
+                      </div>
+                      <div className="text-[11px] font-semibold text-[#5B728D]">
+                        {task.time || "09:00"} • {task.type} {isDoneToday ? "• Done today" : ""}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => store.toggleReminder(task.id)}
+                      className="h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      {isDoneToday ? "Undo" : "Done"}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.deleteReminder(task.id);
+                        setSelectedTaskIds((prev) => prev.filter((x) => x !== task.id));
+                      }}
+                      aria-label={`Delete task ${task.title}`}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 25: CAREGIVER HOME — TODAY'S OVERVIEW */}
       <div className="rounded-3xl border border-sky-100 bg-gradient-to-br from-sky-50/80 via-white to-white p-5 sm:p-7 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -422,224 +602,47 @@ export function CaregiverDashboard({
         </div>
 
         {/* Multi-Senior Switcher Bar */}
-        <div className="pt-3 border-t border-border space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-bold uppercase tracking-wider">{t("selectAssignedSenior") || "Select Assigned Senior to Monitor:"}</span>
-            <span className="italic">{t("dataSyncsAuto") || "Data syncs automatically"}</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-            {assignedSeniors.map((sn) => {
-              const isSelected = selectedSeniorId === sn.id;
-              return (
-                <button
-                  key={sn.id}
-                  onClick={() => setSelectedSeniorId(sn.id)}
-                  className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                    isSelected
-                      ? "border-primary bg-primary/10 shadow-sm scale-102"
-                      : "border-border bg-card hover:bg-secondary/60"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-black text-sm text-foreground truncate">{sn.name}</span>
-                    <span className="text-xs">
-                      {sn.status === "stable" ? "🟢" : sn.status === "needs_attention" ? "🟡" : "🔴"}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-                    {sn.age} yrs • {sn.region}
-                  </div>
-                  <div className={`text-[10px] font-bold mt-1 truncate ${
-                    sn.status === "stable" ? "text-emerald-600" : sn.status === "needs_attention" ? "text-amber-600" : "text-destructive"
-                  }`}>
-                    {sn.status === "stable"
-                      ? (t("statusNormal") || "🟢 Activity Status: Normal")
-                      : sn.status === "needs_attention"
-                      ? (t("statusAttention") || "🟡 Needs Attention")
-                      : (t("statusUrgent") || "🔴 Urgent: Action Needed")}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* 1. CAREGIVER UNIQUE QR + PAIRING IDENTITY (Top Priority) */}
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-8 shadow-xs space-y-5">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-xl">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-[#EBF3FC] text-[#1E6FD9] border border-[#D0E2FF] flex items-center gap-1.5">
-                <QrCode className="h-3.5 w-3.5" /> {t("caregiverPairingIdentity") || "Caregiver Pairing Identity"}
-              </span>
-              <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> {t("secureLinkActive") || "Secure Link Active"}
-              </span>
+        {assignedSeniors.length > 0 && (
+          <div className="pt-3 border-t border-border space-y-2">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="font-bold uppercase tracking-wider">{t("selectAssignedSenior") || "Select Assigned Senior to Monitor:"}</span>
+              <span className="italic">{t("dataSyncsAuto") || "Data syncs automatically"}</span>
             </div>
-            <h3 className="text-xl sm:text-2xl font-black text-[#0F243E]">
-              {t("uniqueSeniorLinkingQrCode") || "Unique Senior Linking QR & Code"}
-            </h3>
-            <p className="text-sm text-[#5B728D] leading-relaxed">
-              {t("shareQrCodeDesc") || "Share this unique QR code or connection code to securely link your elderly family member's device. When they scan this code from their login screen, their account links exclusively to your caregiver profile."}
-            </p>
-
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2]">
-                <span className="text-xs text-[#5B728D] font-bold">{t("pairingCode") || "Pairing Code:"}</span>
-                <span className="font-mono font-black text-lg text-[#1E6FD9] tracking-wider">
-                  {caregiverUniqueCode}
-                </span>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleCopyCaregiverCode}
-                className="h-11 rounded-2xl text-xs gap-1.5 font-bold cursor-pointer hover:border-[#1E6FD9]"
-              >
-                <Copy className="h-4 w-4" />
-                {copiedCode ? (t("copiedToClipboard") || "Copied to Clipboard!") : (t("copyCode") || "Copy Code")}
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center gap-2 p-4 rounded-3xl bg-[#F8FAFC] border border-[#DCE6F2] shrink-0">
-            <QRCodeDisplay value={signedPairingToken || caregiverUniqueCode} size={180} />
-            <span className="text-[11px] font-bold text-[#5B728D] tracking-wide">
-              {t("scanFromSeniorLogin") || "Scan from Senior Login"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. CAREGIVER TASK LIST (Select All + Delete Selected + Add Task) */}
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-7 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#EBF3FC] border border-[#D0E2FF] text-[#1E6FD9] flex items-center justify-center shrink-0">
-              <ClipboardList className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-lg sm:text-xl font-black text-[#0F243E]">
-                Caregiver Task List
-              </h3>
-              <p className="text-xs text-[#5B728D] font-medium">
-                Manage daily care tasks & reminders — synced live with your connected senior
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {taskItems.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleToggleSelectAllTasks}
-                className="h-9 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                {allTasksSelected ? "Deselect All" : "Select All"} ({taskItems.length})
-              </Button>
-            )}
-            {selectedTaskIds.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                onClick={handleDeleteSelectedTasks}
-                className="h-9 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Selected ({selectedTaskIds.length})
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Add Task Form */}
-        <form onSubmit={handleAddCaregiverTask} className="flex flex-col sm:flex-row gap-2">
-          <Input
-            value={newTaskTitle}
-            onChange={(e) => setNewTaskTitle(e.target.value)}
-            placeholder="Add a care task or reminder (e.g. Evening walk at 5 PM)..."
-            className="h-11 rounded-xl text-sm flex-1 bg-[#F8FAFC] border-[#DCE6F2]"
-          />
-          <Input
-            type="time"
-            value={newTaskTime}
-            onChange={(e) => setNewTaskTime(e.target.value)}
-            className="h-11 w-full sm:w-36 rounded-xl text-sm bg-[#F8FAFC] border-[#DCE6F2]"
-          />
-          <Button
-            type="submit"
-            disabled={!newTaskTitle.trim()}
-            className="h-11 px-5 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer shrink-0"
-          >
-            <Plus className="h-4 w-4" /> Add Task
-          </Button>
-        </form>
-
-        {/* Task Rows with Individual Checkboxes & Delete */}
-        {taskItems.length === 0 ? (
-          <div className="p-5 rounded-2xl border border-dashed border-[#DCE6F2] bg-[#F8FAFC] text-center text-xs font-semibold text-[#5B728D]">
-            No tasks added yet. Add a task above to schedule care for your senior.
-          </div>
-        ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {taskItems.map((task) => {
-              const isChecked = selectedTaskIds.includes(task.id);
-              const isDoneToday = task.last_done === todayStr;
-              return (
-                <div
-                  key={task.id}
-                  className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
-                    isChecked ? "border-[#1E6FD9] bg-[#EBF3FC]/50" : "border-[#E8EEF5] bg-[#F8FAFC]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => handleToggleSelectTask(task.id)}
-                      aria-label={`Select task ${task.title}`}
-                      className="h-4 w-4 rounded border-slate-300 text-[#1E6FD9] cursor-pointer shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className={`text-sm font-bold truncate ${isDoneToday ? "line-through text-[#64748B]" : "text-[#0F243E]"}`}>
-                        {task.title}
-                      </div>
-                      <div className="text-[11px] font-semibold text-[#5B728D]">
-                        {task.time || "09:00"} • {task.type} {isDoneToday ? "• Done today" : ""}
-                      </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {assignedSeniors.map((sn) => {
+                const isSelected = selectedSeniorId === sn.id;
+                return (
+                  <button
+                    key={sn.id}
+                    onClick={() => setSelectedSeniorId(sn.id)}
+                    className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      isSelected
+                        ? "border-primary bg-primary/10 shadow-sm scale-102"
+                        : "border-border bg-card hover:bg-secondary/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-black text-sm text-foreground truncate">{sn.name}</span>
+                      <span className="text-xs">
+                        {sn.status === "stable" ? "🟢" : sn.status === "needs_attention" ? "🟡" : "🔴"}
+                      </span>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => store.toggleReminder(task.id)}
-                      className="h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer"
-                    >
-                      {isDoneToday ? "Undo" : "Done"}
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        store.deleteReminder(task.id);
-                        setSelectedTaskIds((prev) => prev.filter((x) => x !== task.id));
-                      }}
-                      aria-label={`Delete task ${task.title}`}
-                      className="p-1.5 rounded-lg text-[#64748B] hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                    <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                      {sn.age} yrs • {sn.region}
+                    </div>
+                    <div className={`text-[10px] font-bold mt-1 truncate ${
+                      sn.status === "stable" ? "text-emerald-600" : sn.status === "needs_attention" ? "text-amber-600" : "text-destructive"
+                    }`}>
+                      {sn.status === "stable"
+                        ? (t("statusNormal") || "🟢 Activity Status: Normal")
+                        : sn.status === "needs_attention"
+                        ? (t("statusAttention") || "🟡 Needs Attention")
+                        : (t("statusUrgent") || "🔴 Urgent: Action Needed")}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

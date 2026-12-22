@@ -510,10 +510,22 @@ function loadScopedInitial<T>(
   freshValue: T,
   pairingField?: keyof PairedChannelPayload
 ): T {
+  const demoMode = isDemoUserId();
   try {
     const saved = localStorage.getItem(getKey(key));
     if (saved !== null) {
-      return JSON.parse(saved) as T;
+      const parsed = JSON.parse(saved) as T;
+      // Guard Demo accounts against accidentally persisted empty arrays from pre-login state
+      if (
+        demoMode &&
+        Array.isArray(parsed) &&
+        parsed.length === 0 &&
+        Array.isArray(demoValue) &&
+        demoValue.length > 0
+      ) {
+        return demoValue;
+      }
+      return parsed;
     }
   } catch {
     // ignore corrupt JSON
@@ -525,7 +537,7 @@ function loadScopedInitial<T>(
       return shared as T;
     }
   }
-  return isDemoUserId() ? demoValue : freshValue;
+  return demoMode ? demoValue : freshValue;
 }
 
 export const getStoredItemWithFallback = (key: string): string | null => {
@@ -2654,9 +2666,15 @@ export function useMemoryBondStore() {
     [enqueueOfflineAction]
   );
 
-  // Reset to rich realistic demo data
+  // Reset to rich realistic demo data (preserving active session role/name if in demo)
   const resetToDemoData = useCallback(() => {
-    setProfile(DEMO_PROFILE);
+    const session = typeof window !== "undefined" ? getActiveSession() : null;
+    setProfile({
+      ...DEMO_PROFILE,
+      id: session?.userId || DEMO_PROFILE.id,
+      full_name: session?.fullName || DEMO_PROFILE.full_name,
+      role: session?.role || DEMO_PROFILE.role,
+    });
     setMedicines(DEMO_MEDICINES);
     setMedicineLogs(DEMO_MEDICINE_LOGS);
     setReminders(DEMO_REMINDERS);
@@ -2680,6 +2698,27 @@ export function useMemoryBondStore() {
     setMemoryStories(DEMO_MEMORY_STORIES);
     setAssignedSeniors(DEMO_ASSIGNED_SENIORS);
     setAlerts(DEMO_ALERTS);
+    setHealthMeasurements(DEMO_HEALTH_MEASUREMENTS);
+    setYogaExercises(DEMO_YOGA_EXERCISES);
+    setVoicePostcards([
+      {
+        id: "vp-1",
+        from_name: "Priya",
+        relationship: "Daughter",
+        message_text: "Good morning Papa! Remember to take your morning tablet after breakfast with warm water. I will call you tonight at 8 PM.",
+        created_at: new Date().toISOString(),
+        listened: false,
+      },
+    ]);
+    setHandoverNotes([
+      {
+        id: "hn-1",
+        author_name: "Sunita Sharma",
+        role: "Primary Caregiver",
+        note: "Morning BP normal and breakfast completed on time. Evening balcony walk planned at 4:30 PM.",
+        created_at: new Date().toISOString(),
+      },
+    ]);
     setTodaysMoodState("happy");
     setLastAdaptiveFeedback({
       previousAccuracy: 74,
