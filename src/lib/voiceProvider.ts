@@ -36,6 +36,54 @@ export interface VoiceProvider {
   isTranscribing(): boolean;
 }
 
+/**
+ * Scores a SpeechSynthesisVoice by natural human quality so neural / online / Google
+ * voices are always preferred over flat robotic legacy SAPI voices.
+ */
+export function scoreVoiceNaturalness(
+  voice: { name: string; lang: string; localService?: boolean },
+  targetLocale: string
+): number {
+  const name = (voice.name || "").toLowerCase();
+  const vLang = (voice.lang || "").toLowerCase().replace("_", "-");
+  const lower = targetLocale.toLowerCase().replace("_", "-");
+  const prefix = lower.split("-")[0] || "en";
+
+  let score = 0;
+  if (vLang === lower) score += 45;
+  else if (vLang.startsWith(prefix)) score += 25;
+
+  // Natural / Neural / Online voices sound genuinely human
+  if (/\b(natural|neural|online|wavenet|studio|enhanced|premium)\b/i.test(name)) score += 120;
+  if (name.includes("google")) score += 85;
+  if (/\b(swara|neerja|madhur|prabhat|dhwani|niranjan|aarohi|manohar|lekha|rishi|samantha|karen|daniel|ava|allison|serena)\b/i.test(name)) {
+    score += 65;
+  }
+  if (voice.localService === false) score += 20;
+
+  // Penalize legacy robotic voices
+  if (/\b(espeak|festival|compact|microsoft david|microsoft zira|microsoft mark|microsoft hazel)\b/i.test(name)) {
+    score -= 60;
+  }
+  return score;
+}
+
+/**
+ * Detects the dominant Unicode script in a speech chunk so Indic sentences
+ * are never accidentally read by an English voice (which silently drops them).
+ */
+export function detectChunkSpeechLocale(chunk: string, fallbackLocale: string): string {
+  if (/[\u0900-\u097F]/.test(chunk)) return "hi-IN"; // Devanagari (Hindi / Marathi)
+  if (/[\u0A80-\u0AFF]/.test(chunk)) return "gu-IN"; // Gujarati
+  if (/[\u0980-\u09FF]/.test(chunk)) return "bn-IN"; // Bengali / Assamese
+  if (/[\u0B80-\u0BFF]/.test(chunk)) return "ta-IN"; // Tamil
+  if (/[\u0C00-\u0C7F]/.test(chunk)) return "te-IN"; // Telugu
+  if (/[\u0C80-\u0CFF]/.test(chunk)) return "kn-IN"; // Kannada
+  if (/[\u0D00-\u0D7F]/.test(chunk)) return "ml-IN"; // Malayalam
+  if (/[\u0A00-\u0A7F]/.test(chunk)) return "pa-IN"; // Gurmukhi
+  return fallbackLocale;
+}
+
 // ---------------------------------------------------------------------------
 // Universal Voice Enumeration & Locale Voice Resolver
 // ---------------------------------------------------------------------------
@@ -94,19 +142,20 @@ export function getBestMatchingVoice(locale: string): SpeechSynthesisVoice | nul
   const lower = locale.toLowerCase().replace("_", "-");
   const prefix = lower.split("-")[0] || "en";
 
-  // 1. Exact locale match (e.g. "gu-IN", "hi-IN", "bn-IN", "ta-IN", "mr-IN")
-  let match = voices.find((v) => {
-    const vLang = v.lang.toLowerCase().replace("_", "-");
-    return vLang === lower;
-  });
-  if (match) return match;
+  const pickBest = (candidates: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
+    if (!candidates.length) return null;
+    return [...candidates].sort(
+      (a, b) => scoreVoiceNaturalness(b, locale) - scoreVoiceNaturalness(a, locale)
+    )[0] || null;
+  };
+
+  // 1. Exact locale match (ranked by naturalness so Neural/Google/Natural voices win!)
+  const exactMatches = voices.filter((v) => v.lang.toLowerCase().replace("_", "-") === lower);
+  if (exactMatches.length > 0) return pickBest(exactMatches);
 
   // 2. Language prefix match (e.g. "gu", "hi", "bn", "ta", "te", "mr", "kn")
-  match = voices.find((v) => {
-    const vLang = v.lang.toLowerCase().replace("_", "-");
-    return vLang.startsWith(prefix);
-  });
-  if (match) return match;
+  const prefixMatches = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith(prefix));
+  if (prefixMatches.length > 0) return pickBest(prefixMatches);
 
   // 3. Name match for natural neural / online voices (Google ગુજરાતી, Microsoft Niranjan, Google हिन्दी, etc.)
   const langNameMap: Record<string, string[]> = {
@@ -125,49 +174,48 @@ export function getBestMatchingVoice(locale: string): SpeechSynthesisVoice | nul
 
   const keywords = langNameMap[prefix] || [];
   if (keywords.length > 0) {
-    match = voices.find((v) => {
+    const namedMatches = voices.filter((v) => {
       const vName = v.name.toLowerCase();
       return keywords.some((k) => vName.includes(k));
     });
-    if (match) return match;
+    if (namedMatches.length > 0) return pickBest(namedMatches);
   }
 
   // 4. Compatible Sibling Indic Phonetic Match (NEVER use English for Indic text)
   if (prefix === "as") {
-    match = voices.find((v) => v.lang.toLowerCase().startsWith("bn"));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => v.lang.toLowerCase().startsWith("bn")));
+    if (m) return m;
   }
   if (prefix === "mr") {
-    match = voices.find((v) => v.lang.toLowerCase().startsWith("hi"));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => v.lang.toLowerCase().startsWith("hi")));
+    if (m) return m;
   }
   if (["gu", "or", "pa"].includes(prefix)) {
-    match = voices.find((v) => v.lang.toLowerCase().startsWith("hi"));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => v.lang.toLowerCase().startsWith("hi")));
+    if (m) return m;
   }
   if (prefix === "kn") {
-    match = voices.find((v) => v.lang.toLowerCase().startsWith("te") || v.lang.toLowerCase().startsWith("ta"));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => v.lang.toLowerCase().startsWith("te") || v.lang.toLowerCase().startsWith("ta")));
+    if (m) return m;
   }
   if (prefix === "ml") {
-    match = voices.find((v) => v.lang.toLowerCase().startsWith("ta"));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => v.lang.toLowerCase().startsWith("ta")));
+    if (m) return m;
   }
 
   // Any available Indic voice for non-English Indian speech
   if (prefix !== "en") {
-    match = voices.find((v) => /^(hi|bn|gu|mr|ta|te|kn|ml|pa|as)/i.test(v.lang));
-    if (match) return match;
+    const m = pickBest(voices.filter((v) => /^(hi|bn|gu|mr|ta|te|kn|ml|pa|as)/i.test(v.lang)));
+    if (m) return m;
   }
 
-  // 5. English only if requested language is English
+  // 5. English only if requested language is English — prefer natural en-IN, then highest-scored en-*
   if (prefix === "en") {
-    match = voices.find((v) => v.lang.toLowerCase() === "en-in");
-    if (match) return match;
-    return voices.find((v) => v.lang.toLowerCase().startsWith("en")) || voices[0] || null;
+    const enMatches = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+    if (enMatches.length > 0) return pickBest(enMatches);
   }
 
-  return voices[0] || null;
+  return pickBest(voices);
 }
 
 // ---------------------------------------------------------------------------
@@ -511,13 +559,17 @@ export class WebSpeechVoiceProvider implements VoiceProvider {
       }
 
       const chunk = chunks[currentChunkIndex]!;
+      const chunkLocale = detectChunkSpeechLocale(chunk, locale);
       const utterance = new SpeechSynthesisUtterance(chunk);
-      utterance.rate = this._speechRate;
-      utterance.pitch = 1.0;
-      utterance.lang = locale;
+      // Natural conversational prosody: slight warm inflection on questions & openings, natural pace
+      const isQuestion = chunk.includes("?") || chunk.includes("?");
+      const baseRate = Math.max(0.88, Math.min(1.06, this._speechRate === 0.88 ? 0.94 : this._speechRate));
+      utterance.rate = isQuestion ? Math.min(1.04, baseRate + 0.02) : baseRate;
+      utterance.pitch = isQuestion ? 1.05 : currentChunkIndex === 0 ? 1.03 : 1.01;
+      utterance.lang = chunkLocale;
 
-      // Best matching voice without forcing English on Indic text, respecting selected voice
-      const voice = resolveVoice(locale, voiceUri);
+      // Best matching natural/neural voice for this exact chunk's script
+      const voice = resolveVoice(chunkLocale, voiceUri);
       if (voice) {
         utterance.voice = voice;
       }

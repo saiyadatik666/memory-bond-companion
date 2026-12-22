@@ -594,9 +594,17 @@ export function buildRichFamilyMemoryText(
   const isHi = lang === "hi";
   const isGu = lang === "gu";
   const custom = (person.voice_memory || person.notes || "").trim();
+  const customHasIndicScript = /[\u0900-\u0DFF]/.test(custom);
+  const customHasLatinOnly = custom.length > 0 && !customHasIndicScript;
 
-  // If caregiver entered a detailed personal story (>35 chars), keep & enrich it with relationship if needed
-  if (custom.length > 35) {
+  // Only reuse stored custom voice_memory when its script matches the active UI language
+  // (prevents English TTS voices from dropping Hindi Devanagari text!)
+  const customMatchesLang =
+    custom.length > 35 &&
+    ((isHi && customHasIndicScript) ||
+      (!isHi && !isGu && customHasLatinOnly));
+
+  if (customMatchesLang) {
     if (!custom.toLowerCase().includes(person.name.toLowerCase().split(" ")[0] || "")) {
       return isHi
         ? `यह ${person.name} हैं (${person.relationship})। ${custom}`
@@ -618,7 +626,7 @@ export function buildRichFamilyMemoryText(
     return `This is ${person.name}, your daughter. She calls you every evening at 5 PM to check in warmly and visits home every Sunday.`;
   }
 
-  if (lowerName.includes("rahul") || lowerRel.includes("son")) {
+  if (lowerName.includes("rahul") || /\bson\b/.test(lowerRel)) {
     if (isHi) {
       return `यह ${person.name} हैं, आपके बड़े बेटे। वे शाम को 5 बजे आपको टहलाने ले जाते हैं और हर सप्ताहांत वीडियो कॉल पर आपसे हँसी-मज़ाक़ व बातें करते हैं।`;
     }

@@ -719,8 +719,27 @@ async function run() {
   await test("buildRichFamilyMemoryText generates warm relationship + daily memory for family members", () => {
     const rahul = care.buildRichFamilyMemoryText({ name: "Rahul Sharma", relationship: "Son" }, "hi");
     assert.ok(rahul.includes("Rahul") && rahul.includes("बेटे") && rahul.includes("5 बजे"));
+    const aaravEn = care.buildRichFamilyMemoryText(
+      {
+        name: "Aarav Sharma",
+        relationship: "Grandson",
+        voice_memory: "यह आपके पोते आरव हैं। वे रविवार को मिलने आते हैं।",
+      },
+      "en",
+    );
+    assert.ok(!/[\u0900-\u097F]/.test(aaravEn), `English mode must not emit Devanagari: ${aaravEn}`);
+    assert.ok(aaravEn.includes("grandson") && aaravEn.includes("Sundays"));
     const customEn = care.buildRichFamilyMemoryText({ name: "Meera", relationship: "Sister" }, "en");
     assert.ok(customEn.includes("Meera") && customEn.includes("Sister") && customEn.length > 35);
+  });
+
+  const vp = await import("./src/lib/voiceProvider");
+  await test("voiceProvider ranks Natural/Neural/Google voices above robotic legacy voices & routes Indic script", () => {
+    const neerja = { name: "Microsoft Neerja Online (Natural) - English (India)", lang: "en-IN", localService: false };
+    const david = { name: "Microsoft David - English (United States)", lang: "en-US", localService: true };
+    assert.ok(vp.scoreVoiceNaturalness(neerja, "en-IN") > vp.scoreVoiceNaturalness(david, "en-IN"));
+    assert.equal(vp.detectChunkSpeechLocale("यह आपके पोते हैं", "en-IN"), "hi-IN");
+    assert.equal(vp.detectChunkSpeechLocale("આ તમારા પૌત્ર છે", "en-IN"), "gu-IN");
   });
 
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
