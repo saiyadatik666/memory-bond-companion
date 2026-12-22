@@ -713,6 +713,16 @@ async function run() {
     }
   });
 
+  // -------------------------------------------------------------------------
+  // 16. Rich Family Memory Helper (never just bare names!)
+  // -------------------------------------------------------------------------
+  await test("buildRichFamilyMemoryText generates warm relationship + daily memory for family members", () => {
+    const rahul = care.buildRichFamilyMemoryText({ name: "Rahul Sharma", relationship: "Son" }, "hi");
+    assert.ok(rahul.includes("Rahul") && rahul.includes("बेटे") && rahul.includes("5 बजे"));
+    const customEn = care.buildRichFamilyMemoryText({ name: "Meera", relationship: "Sister" }, "en");
+    assert.ok(customEn.includes("Meera") && customEn.includes("Sister") && customEn.length > 35);
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

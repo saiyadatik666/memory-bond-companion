@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { MemoryBondStore } from "@/lib/memoryBondStore";
+import { buildRichFamilyMemoryText } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { useI18n } from "@/lib/i18n";
 
@@ -73,31 +74,16 @@ export function PersonRecognitionModal({
   const safeIdx = people.length > 0 ? spotlightIndex % people.length : 0;
   const activePerson = people[safeIdx];
 
-  const getIntroText = (person: (typeof people)[number]) => {
-    if (person.voice_memory && person.voice_memory.trim().length > 0) {
-      return person.voice_memory;
-    }
-    if (person.notes && person.notes.trim().length > 0) {
-      return person.notes;
-    }
-    if (isHi) {
-      return `यह ${person.name} हैं — आपके परिवार के ${person.relationship}।`;
-    }
-    if (isGu) {
-      return `આ ${person.name} છે — તમારા ${person.relationship}.`;
-    }
-    return `This is ${person.name}, your ${person.relationship}.`;
-  };
+  const getIntroText = (person: (typeof people)[number]) =>
+    buildRichFamilyMemoryText(person, lang);
 
   const speakPerson = (person: (typeof people)[number]) => {
     stopSpeaking();
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch { /* ignore */ }
     const intro = getIntroText(person);
-    const msg = isHi
-      ? `${person.name}। ${intro}`
-      : isGu
-        ? `${person.name}. ${intro}`
-        : `${person.name}, your ${person.relationship}. ${intro}`;
-    speakText(msg, speechLocale || (isHi ? "hi-IN" : isGu ? "gu-IN" : "en-IN"));
+    speakText(intro, speechLocale || (isHi ? "hi-IN" : isGu ? "gu-IN" : "en-IN"));
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

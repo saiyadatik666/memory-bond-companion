@@ -1000,7 +1000,7 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     is_emergency: true,
     active_for_calls: true,
     photo_url: "/images/family/sunita.jpg",
-    voice_memory: "यह आपकी बेटी सुनीता हैं। वे हर रविवार घर आती हैं और रोज़ शाम को आपका हालचाल पूछने के लिए फ़ोन करती हैं।",
+    voice_memory: "यह सुनीता शर्मा हैं, आपकी प्यारी बेटी। वे रोज़ शाम 5 बजे आपको फ़ोन करती हैं और हर रविवार घर आकर आपसे मिलती हैं।",
   },
   {
     id: "em-2",
@@ -1012,7 +1012,7 @@ export const DEMO_EMERGENCY_CONTACTS: EmergencyContact[] = [
     is_emergency: true,
     active_for_calls: true,
     photo_url: "/images/family/rahul.jpg",
-    voice_memory: "यह आपके बेटे राहुल हैं। वे बेंगलुरु में काम करते हैं और हर सप्ताहांत वीडियो कॉल पर आपसे बातें करते हैं।",
+    voice_memory: "यह राहुल शर्मा हैं, आपके बड़े बेटे। वे शाम 5 बजे आपको टहलाने ले जाते हैं और हर सप्ताहांत वीडियो कॉल करते हैं।",
   },
   {
     id: "em-3",

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Home, Clock, Phone, Volume2, ShieldCheck, X, MapPin } from "lucide-react";
+import { Home, Clock, Phone, Volume2, ShieldCheck, X, MapPin, ExternalLink, Pencil, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { MemoryBondStore } from "@/lib/memoryBondStore";
+import { buildRichFamilyMemoryText } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { useI18n } from "@/lib/i18n";
 
@@ -15,11 +17,17 @@ export function OrientationCardModal({
   store: MemoryBondStore;
 }) {
   const { speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
+  const isGu = lang === "gu";
   const [now, setNow] = useState(() => new Date());
+  const [isEditingAddress, setIsEditingAddress] = useState(false);
+  const [addressDraft, setAddressDraft] = useState(store.profile.home_address || "");
 
   useEffect(() => {
     if (!isOpen) return;
     setNow(new Date());
+    setAddressDraft(store.profile.home_address || "");
+    setIsEditingAddress(false);
     const t = setInterval(() => setNow(new Date()), 30000);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -30,14 +38,22 @@ export function OrientationCardModal({
       window.removeEventListener("keydown", onKey);
       stopSpeaking();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, store.profile.home_address]);
 
   if (!isOpen) return null;
 
   const userName = store.profile.full_name || "Friend";
-  const address =
-    store.profile.home_address?.trim() ||
-    `${store.profile.selected_state || "India"} (Add your full home address in Settings)`;
+  const savedHomeAddress = store.profile.home_address?.trim() || "";
+  const fallbackRegion = store.profile.selected_state || "India";
+  const displayAddress =
+    savedHomeAddress ||
+    (isHi
+      ? `${fallbackRegion} — नीचे 'पता जोड़ें' दबाकर अपने घर का पूरा पता सेव करें`
+      : `${fallbackRegion} — tap "Edit Address" below to save your exact home address`);
+
+  const mapsQuery = savedHomeAddress || fallbackRegion;
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+
   const primaryContact =
     store.contacts.find((c) => c.is_emergency) || store.contacts[0] || null;
 
@@ -52,14 +68,26 @@ export function OrientationCardModal({
     minute: "2-digit",
   });
 
+  const handleSaveAddress = (e: React.FormEvent) => {
+    e.preventDefault();
+    store.updateProfile({ home_address: addressDraft.trim() });
+    setIsEditingAddress(false);
+  };
+
   const speakReassurance = () => {
     stopSpeaking();
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch { /* ignore */ }
+    const contactMemory = primaryContact
+      ? buildRichFamilyMemoryText(primaryContact, lang)
+      : "";
     const msg =
-      lang === "hi"
-        ? `आप सुरक्षित हैं, ${userName}। आज ${dateStr} है और समय ${timeStr} है। आपका पता: ${address}। ${primaryContact ? `मदद के लिए ${primaryContact.name} (${primaryContact.relationship}) से बात कर सकते हैं।` : ""}`
-        : lang === "gu"
-          ? `તમે સુરક્ષિત છો, ${userName}. આજે ${dateStr} છે અને સમય ${timeStr} છે. તમારું સરનામું: ${address}.`
-          : `You are safe, ${userName}. Today is ${dateStr}, and the time is ${timeStr}. Your home address is ${address}. ${primaryContact ? `You can call ${primaryContact.name}, your ${primaryContact.relationship}, anytime.` : ""}`;
+      isHi
+        ? `आप सुरक्षित हैं, ${userName}। आज ${dateStr} है और समय ${timeStr} है। आपका घर का पता: ${savedHomeAddress || fallbackRegion}। ${contactMemory}`
+        : isGu
+          ? `તમે સુરક્ષિત છો, ${userName}. આજે ${dateStr} છે અને સમય ${timeStr} છે. તમારું સરનામું: ${savedHomeAddress || fallbackRegion}. ${contactMemory}`
+          : `You are safe, ${userName}. Today is ${dateStr}, and the time is ${timeStr}. Your home address is ${savedHomeAddress || fallbackRegion}. ${contactMemory}`;
     speakText(msg, speechLocale || "en-IN");
   };
 
@@ -72,7 +100,7 @@ export function OrientationCardModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl border-2 border-[#86EFAC] bg-white text-[#0F243E] shadow-2xl p-5 sm:p-6 space-y-5"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl border-2 border-[#86EFAC] bg-white text-[#0F243E] shadow-2xl p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2">
@@ -82,10 +110,10 @@ export function OrientationCardModal({
             </div>
             <div>
               <h3 className="text-xl font-black">
-                {lang === "hi" ? "आप सुरक्षित हैं" : lang === "gu" ? "તમે સુરક્ષિત છો" : "You Are Safe"}
+                {isHi ? "आप सुरक्षित हैं" : isGu ? "તમે સુરક્ષિત છો" : "You Are Safe"}
               </h3>
               <p className="text-xs font-bold text-[#15803D]">
-                {lang === "hi" ? "घर का रास्ता व पहचान कार्ड" : "Ghar Ka Rasta • Orientation Card"}
+                {isHi ? "घर का रास्ता व पहचान कार्ड" : "Ghar Ka Rasta • Orientation Card"}
               </p>
             </div>
           </div>
@@ -108,11 +136,64 @@ export function OrientationCardModal({
           <div className="text-base font-black text-[#0F243E] pt-1">{userName}</div>
         </div>
 
-        <div className="rounded-2xl bg-[#F8FAFD] border border-[#E2EAF5] p-4 space-y-1.5">
-          <div className="text-xs font-black text-[#5B728D] flex items-center gap-1.5">
-            <MapPin className="h-4 w-4 text-[#1E6FD9]" /> Home Address
+        {/* Clickable Home Address -> Opens Directly in Google Maps + Inline Edit */}
+        <div className="rounded-2xl bg-[#F8FAFD] border-2 border-[#D0E2FF] p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-black text-[#1E6FD9] flex items-center gap-1.5 uppercase tracking-wide">
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+              {isHi ? "घर का पता (क्लिक करें)" : "Home Address"}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditingAddress((v) => !v)}
+              className="text-xs font-black text-[#0369A1] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              {isEditingAddress
+                ? isHi ? "रद्द करें" : "Cancel"
+                : savedHomeAddress
+                  ? isHi ? "पता बदलें" : "Edit Address"
+                  : isHi ? "पता जोड़ें" : "Add Address"}
+            </button>
           </div>
-          <p className="text-sm sm:text-base font-bold text-[#0F243E] leading-relaxed">{address}</p>
+
+          {isEditingAddress ? (
+            <form onSubmit={handleSaveAddress} className="space-y-2">
+              <Input
+                value={addressDraft}
+                onChange={(e) => setAddressDraft(e.target.value)}
+                placeholder={
+                  isHi
+                    ? "जैसे: 12 शांति नगर, मेहसाणा, गुजरात"
+                    : "e.g., 12 Shanti Nagar, Mahesana, Gujarat"
+                }
+                className="h-11 rounded-xl bg-white border border-[#93C5FD] font-semibold text-sm"
+                autoFocus
+              />
+              <Button
+                type="submit"
+                className="w-full h-10 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-black text-xs gap-1.5 cursor-pointer"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                {isHi ? "घर का पता सहेजें" : "Save Home Address"}
+              </Button>
+            </form>
+          ) : (
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block rounded-xl bg-white border border-[#E2EAF5] hover:border-[#1E6FD9] hover:bg-[#F0F9FF] p-3 transition-colors group"
+            >
+              <p className="text-sm sm:text-base font-bold text-[#0F243E] leading-relaxed">
+                {displayAddress}
+              </p>
+              <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-black text-[#1E6FD9] group-hover:underline">
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                {isHi ? "Google Maps में घर की लोकेशन खोलें" : "Open Home Location in Google Maps"}
+              </div>
+            </a>
+          )}
         </div>
 
         {primaryContact && (
@@ -145,7 +226,7 @@ export function OrientationCardModal({
           className="w-full h-14 rounded-2xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-base gap-2 cursor-pointer"
         >
           <Volume2 className="h-5 w-5" />
-          {lang === "hi" ? "आवाज़ में पढ़ें" : lang === "gu" ? "અવાજમાં વાંચો" : "Read Aloud Calmly"}
+          {isHi ? "आवाज़ में पढ़ें" : isGu ? "અવાજમાં વાંચો" : "Read Aloud Calmly"}
         </Button>
       </div>
     </div>

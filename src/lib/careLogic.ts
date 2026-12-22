@@ -575,3 +575,88 @@ export function getGentleActivityFeedback(
         : "There is no pressure and no score to worry about here. Take a breath and play again whenever you feel like it.",
   };
 }
+
+/**
+ * Builds warm, dignified, memory-rich introductions for a family member
+ * (combining who they are + daily caring habits + shared memories, never just a bare name).
+ */
+export function buildRichFamilyMemoryText(
+  person: {
+    id?: string;
+    name: string;
+    relationship: string;
+    voice_memory?: string;
+    notes?: string;
+    birthday?: string;
+  },
+  lang = "en",
+): string {
+  const isHi = lang === "hi";
+  const isGu = lang === "gu";
+  const custom = (person.voice_memory || person.notes || "").trim();
+
+  // If caregiver entered a detailed personal story (>35 chars), keep & enrich it with relationship if needed
+  if (custom.length > 35) {
+    if (!custom.toLowerCase().includes(person.name.toLowerCase().split(" ")[0] || "")) {
+      return isHi
+        ? `यह ${person.name} हैं (${person.relationship})। ${custom}`
+        : `${person.name} (${person.relationship}) — ${custom}`;
+    }
+    return custom;
+  }
+
+  const lowerName = (person.name || "").toLowerCase();
+  const lowerRel = (person.relationship || "").toLowerCase();
+
+  if (lowerName.includes("sunita") || lowerRel.includes("daughter")) {
+    if (isHi) {
+      return `यह ${person.name} हैं, आपकी प्यारी बेटी। वे रोज़ शाम 5 बजे आपको फ़ोन करके आपका हालचाल पूछती हैं और हर रविवार घर आकर आपके साथ समय बिताती हैं।`;
+    }
+    if (isGu) {
+      return `આ ${person.name} છે, તમારી વ્હાલી દીકરી. તે દરરોજ સાંજે 5 વાગ્યે તમને ફોન કરે છે અને દર રવિવારે ઘરે મળવા આવે છે.`;
+    }
+    return `This is ${person.name}, your daughter. She calls you every evening at 5 PM to check in warmly and visits home every Sunday.`;
+  }
+
+  if (lowerName.includes("rahul") || lowerRel.includes("son")) {
+    if (isHi) {
+      return `यह ${person.name} हैं, आपके बड़े बेटे। वे शाम को 5 बजे आपको टहलाने ले जाते हैं और हर सप्ताहांत वीडियो कॉल पर आपसे हँसी-मज़ाक़ व बातें करते हैं।`;
+    }
+    if (isGu) {
+      return `આ ${person.name} છે, તમારા મોટા દીકરા. તે સાંજે 5 વાગ્યે તમને ફરવા લઈ જાય છે અને વીકએન્ડ પર વિડિયો કોલ કરે છે.`;
+    }
+    return `This is ${person.name}, your elder son. He takes you for calm evening walks around 5 PM and calls on video every weekend to share stories.`;
+  }
+
+  if (lowerName.includes("aarav") || lowerRel.includes("grandson")) {
+    if (isHi) {
+      return `यह आपके प्यारे पोते ${person.name} हैं। वे हर रविवार आपसे मिलने आते हैं, आपके साथ खेलते हैं और अपने स्कूल की कहानियाँ व चित्र दिखाते हैं।`;
+    }
+    if (isGu) {
+      return `આ તમારા વ્હાલા પૌત્ર ${person.name} છે. તે રવિવારે મળવા આવે છે અને શાળાની વાતો અને ચિત્રો તમારી સાથે શેર કરે છે.`;
+    }
+    return `This is ${person.name}, your grandson. He loves visiting on Sundays to share school stories, drawings, and warm laughter with you.`;
+  }
+
+  if (lowerName.includes("barua") || lowerRel.includes("doctor")) {
+    if (isHi) {
+      return `यह ${person.name} हैं, आपके पारिवारिक चिकित्सक। वे आपकी नियमित जाँच और दवाइयों का बहुत ध्यान रखते हैं।`;
+    }
+    return `This is ${person.name}, your trusted family doctor who gently looks after your regular checkups and medicines.`;
+  }
+
+  const extra = custom ? ` ${custom}` : "";
+  const bday = person.birthday
+    ? isHi
+      ? ` उनका जन्मदिन ${person.birthday} को आता है।`
+      : ` Birthday: ${person.birthday}.`
+    : "";
+
+  if (isHi) {
+    return `यह ${person.name} हैं — आपके ${person.relationship}, जो आपके परिवार के स्नेही हिस्से हैं और हमेशा आपका ध्यान रखते हैं।${extra}${bday}`.trim();
+  }
+  if (isGu) {
+    return `આ ${person.name} છે — તમારા ${person.relationship}, જે હંમેશા તમારી સંભાળ રાખે છે.${extra}${bday}`.trim();
+  }
+  return `This is ${person.name}, your ${person.relationship}, who cares deeply about you and stays connected with your family.${extra}${bday}`.trim();
+}

@@ -72,6 +72,7 @@ export function SeniorHome({
   const [isCalmOpen, setIsCalmOpen] = useState(false);
   const [checkInDone, setCheckInDone] = useState(false);
   const [refillRequested, setRefillRequested] = useState(false);
+  const [playingWishId, setPlayingWishId] = useState<string | null>(null);
 
   useEffect(() => {
     const updateTime = () => {
@@ -658,13 +659,43 @@ export function SeniorHome({
                     type="button"
                     size="sm"
                     onClick={() => {
+                      if (playingWishId === vp.id) {
+                        stopSpeaking();
+                        setPlayingWishId(null);
+                        return;
+                      }
+                      stopSpeaking();
+                      try {
+                        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                          window.speechSynthesis.resume();
+                        }
+                      } catch { /* ignore */ }
+                      setPlayingWishId(vp.id);
                       store.markVoicePostcardListened(vp.id);
-                      speakText(`${vp.from_name} says: ${vp.message_text}`, speechLocale || "en-IN");
+                      const msg = isHi
+                        ? `${vp.from_name} (${vp.relationship}) का संदेश: ${vp.message_text}`
+                        : `${vp.from_name}, your ${vp.relationship}, says: ${vp.message_text}`;
+                      speakText(msg, speechLocale || (isHi ? "hi-IN" : "en-IN"), () => {
+                        setPlayingWishId((prev) => (prev === vp.id ? null : prev));
+                      });
                     }}
-                    className="h-11 px-4 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer shrink-0"
+                    className={`h-11 px-4 rounded-xl text-white font-black text-xs gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                      playingWishId === vp.id
+                        ? "bg-emerald-600 hover:bg-emerald-700 animate-pulse"
+                        : "bg-[#1E6FD9] hover:bg-[#1D4ED8]"
+                    }`}
                   >
-                    <Play className="h-4 w-4" aria-hidden="true" />
-                    {isHi ? "संदेश सुनें" : "Play Wish"}
+                    {playingWishId === vp.id ? (
+                      <>
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
+                        {isHi ? "बोल रहे… (रोकें)" : "Playing… (Stop)"}
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4" aria-hidden="true" />
+                        {isHi ? "संदेश सुनें" : "Play Wish"}
+                      </>
+                    )}
                   </Button>
                 )}
               </div>

@@ -1,20 +1,20 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Users,
   Heart,
   MessageCircle,
-  HelpCircle,
   BookOpen,
   Phone,
   Volume2,
-  Plus,
   Sparkles,
   Search,
   ShieldCheck,
-  UserCheck,
+  Cake,
+  Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { MemoryBondStore } from "@/lib/memoryBondStore";
+import { buildRichFamilyMemoryText } from "@/lib/careLogic";
 import { useI18n } from "@/lib/i18n";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { SocialEngagementModule } from "./SocialEngagementModule";
@@ -28,258 +28,302 @@ export interface FamilyTreeViewProps {
   initialTab?: "tree" | "greetings" | "cues" | "journal";
 }
 
+/**
+ * Senior-Friendly Family Tree & Warm Memories Hub.
+ * Spacious 2-column cards, full untruncated names & tab labels, large crisp portraits,
+ * memory-rich introductions (who they are + daily habits + shared moments), and reliable audio.
+ */
 export function FamilyTreeView({ store, initialTab = "tree" }: FamilyTreeViewProps) {
-  const { t, speechLocale } = useI18n();
+  const { t, speechLocale, lang } = useI18n();
+  const isHi = lang === "hi";
+  const shouldReduceMotion = useAppReducedMotion(store.profile?.reduced_motion);
   const [activeTab, setActiveTab] = useState<"tree" | "greetings" | "cues" | "journal">(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
-  // Defensive collections with safe fallbacks
   const contactsList = Array.isArray(store?.contacts) ? store.contacts : [];
   const socialFeedList = Array.isArray(store?.socialFeed)
     ? store.socialFeed
-    : Array.isArray((store as any)?.socialPosts)
-    ? (store as any).socialPosts
-    : [];
+    : Array.isArray((store as unknown as { socialPosts?: unknown[] })?.socialPosts)
+      ? ((store as unknown as { socialPosts: unknown[] }).socialPosts)
+      : [];
   const cuesList = Array.isArray(store?.memoryCues) ? store.memoryCues : [];
   const journalList = Array.isArray(store?.journal)
     ? store.journal
-    : Array.isArray((store as any)?.memoryJournal)
-    ? (store as any).memoryJournal
-    : [];
+    : Array.isArray((store as unknown as { memoryJournal?: unknown[] })?.memoryJournal)
+      ? ((store as unknown as { memoryJournal: unknown[] }).memoryJournal)
+      : [];
 
-  // Filter contacts safely
   const contacts = contactsList.filter((contact) => {
     if (!contact) return false;
-    const name = (contact.name || "").toLowerCase();
-    const relationship = (contact.relationship || "").toLowerCase();
-    const query = (searchQuery || "").toLowerCase();
-    return name.includes(query) || relationship.includes(query);
+    const q = (searchQuery || "").trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (contact.name || "").toLowerCase().includes(q) ||
+      (contact.relationship || "").toLowerCase().includes(q) ||
+      (contact.voice_memory || "").toLowerCase().includes(q)
+    );
   });
 
-  const handleSpeakMember = (id: string, name: string, relationship: string, voiceMemory?: string) => {
-    stopSpeaking();
-    setSpeakingId(id);
-    const textToSpeak = voiceMemory || `यह ${name} हैं, आपके ${relationship}।`;
-    speakText(textToSpeak, speechLocale, () => {
+  const handleSpeakMember = (person: (typeof contactsList)[number]) => {
+    if (speakingId === person.id) {
+      stopSpeaking();
       setSpeakingId(null);
+      return;
+    }
+    stopSpeaking();
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch { /* ignore */ }
+    setSpeakingId(person.id);
+    const richText = buildRichFamilyMemoryText(person, lang);
+    speakText(richText, speechLocale || (isHi ? "hi-IN" : "en-IN"), () => {
+      setSpeakingId((prev) => (prev === person.id ? null : prev));
     });
   };
 
+  const tabs: Array<{
+    id: "tree" | "greetings" | "cues" | "journal";
+    label: string;
+    count: number;
+    icon: typeof Users;
+  }> = [
+    {
+      id: "tree",
+      label: isHi ? "परिवार के सदस्य" : t("familyMembers") || "Family Members",
+      count: contactsList.length,
+      icon: Users,
+    },
+    {
+      id: "greetings",
+      label: isHi ? "परिवार के संदेश" : "Family Greetings",
+      count: socialFeedList.length,
+      icon: MessageCircle,
+    },
+    {
+      id: "cues",
+      label: isHi ? "याददाश्त संकेत" : t("cues") || "Memory Cues",
+      count: cuesList.length,
+      icon: Sparkles,
+    },
+    {
+      id: "journal",
+      label: isHi ? "यादों की डायरी" : t("journal") || "Memory Journal",
+      count: journalList.length,
+      icon: BookOpen,
+    },
+  ];
+
   return (
-    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6 select-none box-border pb-12">
-      {/* Header Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-rose-500/15 via-purple-500/10 to-amber-500/15 border-2 border-rose-500/30 p-6 sm:p-8">
+    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6 select-none box-border pb-36">
+      {/* Warm Family & Memory Hub Header Banner */}
+      <div className="rounded-[28px] bg-gradient-to-br from-rose-50 via-white to-amber-50/70 border-2 border-rose-200/80 p-5 sm:p-8 shadow-[0_12px_34px_-16px_rgba(225,29,72,0.16)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-rose-500 text-white flex items-center justify-center shadow-md shrink-0">
-              <Users className="h-9 w-9" />
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-rose-500 to-rose-600 text-white flex items-center justify-center shadow-md shrink-0">
+              <Users className="h-9 w-9" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30">
-                  Family & Memory Hub
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">
+                  {isHi ? "परिवार और यादें" : "Family & Memory Hub"}
                 </span>
-                <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Verified Connections
+                <span className="text-xs text-[#486581] font-bold inline-flex items-center gap-1">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  {isHi ? "विश्वसनीय अपने" : "Verified Loved Ones"}
                 </span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-foreground mt-1">
-                {t("qaFamilyTree") || "FAMILY TREE"}
+              <h1 className="text-2xl sm:text-4xl font-black text-[#0F243E] tracking-tight">
+                {isHi ? "मेरा परिवार" : t("qaFamilyTree") || "Family Tree"}
               </h1>
-              <p className="text-sm text-muted-foreground font-medium mt-0.5">
-                {t("familyCareDesc") || "Your loved ones, family greetings, memory cues, and cherished stories in one caring place."}
+              <p className="text-sm sm:text-base text-[#486581] font-medium">
+                {isHi
+                  ? "अपने प्रियजनों की बड़ी तस्वीरें, रिश्ते, यादें और एक-टैप कॉल एक ही जगह।"
+                  : t("familyCareDesc") || "Your loved ones, warm shared memories, and 1-tap calling in one caring place."}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Navigation Sub-Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 mt-6 pt-5 border-t border-rose-500/20">
-          <button
-            type="button"
-            onClick={() => setActiveTab("tree")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
-              activeTab === "tree"
-                ? "bg-rose-500 text-white shadow-md shadow-rose-500/20"
-                : "bg-card hover:bg-rose-500/10 text-foreground border border-border"
-            }`}
-          >
-            <Users className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t("familyMembers") || "Family Members"}</span>
-            <span className="ml-0.5 sm:ml-1 px-1.5 py-0.5 text-[10px] sm:text-xs rounded-full bg-black/20 text-white font-bold shrink-0">
-              {contactsList.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("greetings")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
-              activeTab === "greetings"
-                ? "bg-rose-500 text-white shadow-md shadow-rose-500/20"
-                : "bg-card hover:bg-rose-500/10 text-foreground border border-border"
-            }`}
-          >
-            <MessageCircle className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t("welcomeTitle") || "Greetings"}</span>
-            <span className="ml-0.5 sm:ml-1 px-1.5 py-0.5 text-[10px] sm:text-xs rounded-full bg-black/20 text-white font-bold shrink-0">
-              {socialFeedList.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("cues")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
-              activeTab === "cues"
-                ? "bg-rose-500 text-white shadow-md shadow-rose-500/20"
-                : "bg-card hover:bg-rose-500/10 text-foreground border border-border"
-            }`}
-          >
-            <Sparkles className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t("cues") || "Memory Cues"}</span>
-            <span className="ml-0.5 sm:ml-1 px-1.5 py-0.5 text-[10px] sm:text-xs rounded-full bg-black/20 text-white font-bold shrink-0">
-              {cuesList.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("journal")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
-              activeTab === "journal"
-                ? "bg-rose-500 text-white shadow-md shadow-rose-500/20"
-                : "bg-card hover:bg-rose-500/10 text-foreground border border-border"
-            }`}
-          >
-            <BookOpen className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t("journal") || "Cherished Notes"}</span>
-            <span className="ml-0.5 sm:ml-1 px-1.5 py-0.5 text-[10px] sm:text-xs rounded-full bg-black/20 text-white font-bold shrink-0">
-              {journalList.length}
-            </span>
-          </button>
+        {/* Full Untruncated Navigation Pills */}
+        <div
+          role="tablist"
+          aria-label="Family hub sections"
+          className="flex flex-wrap items-center gap-2.5 mt-6 pt-5 border-t border-rose-200/70"
+        >
+          {tabs.map((tabItem) => {
+            const Icon = tabItem.icon;
+            const active = activeTab === tabItem.id;
+            return (
+              <button
+                key={tabItem.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tabItem.id)}
+                className={`min-h-11 inline-flex items-center gap-2 py-2.5 px-4 rounded-2xl font-black text-xs sm:text-sm transition-all cursor-pointer border ${
+                  active
+                    ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                    : "bg-white hover:bg-rose-50 text-[#0F243E] border-rose-200/80"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">{tabItem.label}</span>
+                <span
+                  className={`px-2 py-0.5 text-[11px] rounded-full font-black ${
+                    active ? "bg-white/25 text-white" : "bg-rose-100 text-rose-800"
+                  }`}
+                >
+                  {tabItem.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* TAB 1: FAMILY MEMBERS VISUAL TREE */}
       {activeTab === "tree" && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Search Bar */}
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search family member or relation..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-4 py-3 rounded-2xl border-2 border-border bg-card text-foreground placeholder:text-muted-foreground text-sm font-semibold focus:outline-none focus:border-rose-500 transition-colors"
-              />
-            </div>
+          <div className="relative">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#5B728D]" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder={
+                isHi
+                  ? "नाम, रिश्ता या याद खोजें (जैसे सुनीता, बेटा, पोता)..."
+                  : "Search family member, relation, or memory..."
+              }
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-13 pl-12 pr-4 rounded-2xl border-2 border-rose-200/80 bg-white text-[#0F243E] placeholder:text-[#627D98] text-sm sm:text-base font-semibold focus:outline-none focus:border-rose-500 shadow-2xs transition-colors"
+            />
           </div>
 
-          {/* Family Grid */}
+          {/* Spacious 2-Column Family Portrait Cards */}
           <motion.div
-            variants={staggerContainerVariants}
-            initial="hidden"
-            animate="show"
-            className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5"
+            variants={shouldReduceMotion ? undefined : staggerContainerVariants}
+            initial={shouldReduceMotion ? undefined : "hidden"}
+            animate={shouldReduceMotion ? undefined : "show"}
+            className="grid grid-cols-1 md:grid-cols-2 gap-6"
           >
-            {contacts.map((contact) => (
-              <motion.div
-                key={contact.id}
-                variants={staggerItemVariants}
-                whileHover={{ y: -3, scale: 1.01 }}
-                whileTap={{ scale: 0.99 }}
-                className="group rounded-3xl border-2 border-border bg-card p-5 space-y-4 hover:border-rose-500/60 hover:shadow-lg transition-all"
-              >
-                <div className="flex items-center gap-4">
-                  <div className="relative">
-                    <img
-                      src={contact.photo_url || "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80"}
-                      alt={contact.name}
-                      className="w-18 h-18 rounded-2xl object-cover border-2 border-rose-500/40 shadow-xs"
-                    />
-                    {contact.is_emergency && (
-                      <span className="absolute -top-1 -right-1 p-1 rounded-full bg-rose-500 text-white" title="Emergency Contact">
-                        <Heart className="h-3 w-3 fill-white" />
+            {contacts.map((contact) => {
+              const richMemory = buildRichFamilyMemoryText(contact, lang);
+              const isSpeaking = speakingId === contact.id;
+
+              return (
+                <motion.article
+                  key={contact.id}
+                  variants={shouldReduceMotion ? undefined : staggerItemVariants}
+                  whileHover={shouldReduceMotion ? undefined : { y: -2 }}
+                  className="rounded-[26px] border-2 border-rose-100 bg-white p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(15,36,62,0.12)] hover:border-rose-300 transition-all flex flex-col justify-between gap-4"
+                >
+                  {/* Top Identity Row: Large Portrait + Full Untruncated Name & Role */}
+                  <div className="flex items-start gap-4">
+                    <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-rose-50 to-amber-50 border-2 border-rose-200 shadow-sm shrink-0 flex items-center justify-center">
+                      {contact.photo_url ? (
+                        <img
+                          src={contact.photo_url}
+                          alt={`${contact.name} — ${contact.relationship}`}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="text-3xl font-black text-rose-600">
+                          {contact.name.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                      {contact.is_emergency && (
+                        <span
+                          className="absolute top-1.5 right-1.5 p-1.5 rounded-full bg-rose-600 text-white shadow-sm"
+                          title="Trusted Emergency Contact"
+                        >
+                          <Heart className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <span className="inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-50 text-rose-800 border border-rose-200">
+                        {contact.relationship}
                       </span>
+                      <h2 className="text-2xl font-black text-[#0F243E] leading-tight">
+                        {contact.name}
+                      </h2>
+                      {contact.phone && (
+                        <div className="text-sm font-bold text-[#334E68] whitespace-nowrap">
+                          📞 {contact.phone}
+                        </div>
+                      )}
+                      {contact.birthday && (
+                        <div className="text-xs font-bold text-[#5B728D] inline-flex items-center gap-1">
+                          <Cake className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+                          {contact.birthday}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Warm Memory & Bond Story Box */}
+                  <div className="rounded-2xl bg-[#FFF8F8] border border-rose-100 p-4 text-sm sm:text-base font-medium text-[#334E68] leading-relaxed">
+                    “{richMemory}”
+                  </div>
+
+                  {/* Big Accessible Action Buttons */}
+                  <div className="grid grid-cols-12 gap-2.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleSpeakMember(contact)}
+                      className={`col-span-7 min-h-12 rounded-2xl text-xs sm:text-sm font-black gap-2 cursor-pointer transition-all ${
+                        isSpeaking
+                          ? "bg-rose-600 hover:bg-rose-700 text-white border-rose-600"
+                          : "border-rose-200 bg-white hover:bg-rose-50 text-[#0F243E]"
+                      }`}
+                    >
+                      {isSpeaking ? (
+                        <>
+                          <Square className="h-4 w-4 fill-white" aria-hidden="true" />
+                          {isHi ? "बोल रहे… (रोकें)" : "Speaking… (Stop)"}
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                          {isHi ? "यादें और परिचय सुनें" : "Hear Story & Memories"}
+                        </>
+                      )}
+                    </Button>
+
+                    {contact.phone ? (
+                      <a
+                        href={`tel:${contact.phone.replace(/\s+/g, "")}`}
+                        className="col-span-5 min-h-12 px-4 rounded-2xl text-xs sm:text-sm font-black bg-[#16A34A] hover:bg-[#15803D] text-white shadow-xs transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <Phone className="h-4 w-4" aria-hidden="true" />
+                        {isHi ? "कॉल करें" : "Call Now"}
+                      </a>
+                    ) : (
+                      <div className="col-span-5 min-h-12 rounded-2xl bg-slate-100 text-slate-500 text-xs font-bold flex items-center justify-center">
+                        {isHi ? "नंबर नहीं" : "No Phone"}
+                      </div>
                     )}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 uppercase tracking-wider">
-                      {contact.relationship}
-                    </span>
-                    <h3 className="text-xl font-black text-foreground truncate mt-1">
-                      {contact.name}
-                    </h3>
-                    <p className="text-xs text-muted-foreground font-semibold flex items-center gap-1 mt-0.5">
-                      <UserCheck className="h-3.5 w-3.5 text-emerald-500" />
-                      {contact.phone}
-                    </p>
-                  </div>
-                </div>
-
-                {contact.voice_memory && (
-                  <p className="text-xs text-muted-foreground italic bg-muted/40 p-2.5 rounded-xl border border-border/50">
-                    "{contact.voice_memory}"
-                  </p>
-                )}
-
-                <div className="flex items-center gap-2 pt-2 border-t border-border/60">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleSpeakMember(contact.id, contact.name, contact.relationship, contact.voice_memory)}
-                    className={`flex-1 rounded-xl text-xs gap-1.5 font-bold cursor-pointer transition-all ${
-                      speakingId === contact.id
-                        ? "bg-rose-500 text-white border-rose-500 animate-pulse"
-                        : "hover:border-rose-500 hover:text-rose-600"
-                    }`}
-                  >
-                    <Volume2 className="h-4 w-4" />
-                    {speakingId === contact.id ? "Speaking..." : "Hear Info"}
-                  </Button>
-
-                  <a
-                    href={`tel:${contact.phone}`}
-                    className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center"
-                  >
-                    <Phone className="h-4 w-4" />
-                    Call
-                  </a>
-                </div>
-              </motion.div>
-            ))}
+                </motion.article>
+              );
+            })}
           </motion.div>
 
           {contacts.length === 0 && (
-            <div className="text-center py-12 rounded-3xl border-2 border-dashed border-border bg-card p-6 space-y-3">
-              <Users className="h-12 w-12 text-muted-foreground mx-auto" />
-              <h3 className="text-lg font-bold text-foreground">No Family Members Found</h3>
-              <p className="text-sm text-muted-foreground max-w-sm mx-auto">
-                No family members match your search.
-              </p>
+            <div className="rounded-3xl border-2 border-dashed border-rose-200 bg-white p-10 text-center text-base font-semibold text-[#5B728D]">
+              {isHi ? "कोई मेल खाने वाला परिवार सदस्य नहीं मिला।" : "No matching family members found."}
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 2: FAMILY GREETINGS & MESSAGES */}
-      {activeTab === "greetings" && (
-        <SocialEngagementModule store={store} />
-      )}
-
-      {/* TAB 3: MEMORY CUES */}
-      {activeTab === "cues" && (
-        <MemoryCuesView store={store} />
-      )}
-
-      {/* TAB 4: CHERISHED NOTES */}
-      {activeTab === "journal" && (
-        <MemoryJournalView store={store} />
-      )}
+      {activeTab === "greetings" && <SocialEngagementModule store={store} />}
+      {activeTab === "cues" && <MemoryCuesView store={store} />}
+      {activeTab === "journal" && <MemoryJournalView store={store} />}
     </div>
   );
 }

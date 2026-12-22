@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, ChevronLeft, ChevronRight, Volume2, VolumeX, X, Music, Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { MemoryBondStore } from "@/lib/memoryBondStore";
+import { buildRichFamilyMemoryText } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { useI18n } from "@/lib/i18n";
 
@@ -45,11 +46,7 @@ export function YaadeinSlideshowModal({
           title: c.name,
           subtitle: c.relationship,
           image: c.photo_url,
-          note:
-            c.voice_memory ||
-            (isHi
-              ? `${c.name} (${c.relationship}) आपके परिवार का स्नेही हिस्सा हैं।`
-              : `${c.name} (${c.relationship}) sends warm wishes today.`),
+          note: buildRichFamilyMemoryText(c, lang),
         });
       }
     }
@@ -93,7 +90,7 @@ export function YaadeinSlideshowModal({
       if (items.length < 7) items.push(s);
     }
     return items;
-  }, [store.contacts, isHi, isGu]);
+  }, [store.contacts, isHi, isGu, lang]);
 
   const stopAmbientMusic = () => {
     for (const osc of oscNodesRef.current) {
@@ -174,7 +171,10 @@ export function YaadeinSlideshowModal({
 
   const readSlideAloud = () => {
     stopSpeaking();
-    speakText(`${current.title}. ${current.note}`, speechLocale || (isHi ? "hi-IN" : "en-IN"));
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch { /* ignore */ }
+    speakText(`${current.title}, ${current.subtitle}. ${current.note}`, speechLocale || (isHi ? "hi-IN" : "en-IN"));
   };
 
   return (
