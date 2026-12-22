@@ -117,18 +117,52 @@ export function Header({
   const executeSearch = (rawQuery: string) => {
     if (!rawQuery.trim()) return;
     const q = rawQuery.toLowerCase().trim();
-    if (q.includes("road") || q.includes("logistics") || q.includes("flood") || q.includes("landslide") || q.includes("ner") || q.includes("route") || q.includes("shipment") || q.includes("rasta")) {
+    if (
+      q.includes("road") || q.includes("logistics") || q.includes("flood") || q.includes("landslide") ||
+      q.includes("ner") || q.includes("route") || q.includes("shipment") || q.includes("rasta") ||
+      q.includes("travel") || q.includes("map") || q.includes("hospital") || q.includes("pharmacy") ||
+      q.includes("weather") || q.includes("location") || q.includes("city") || q.includes("village") ||
+      q.includes("ahmedabad") || q.includes("nundasan") || q.includes("indore") || q.includes("mahesana")
+    ) {
       onNavigate("ner_logistics");
-    } else if (q.includes("game") || q.includes("puzzle") || q.includes("khel") || q.includes("રમત")) onNavigate("games");
-    else if (q.includes("med") || q.includes("pill") || q.includes("dawa") || q.includes("દવા")) onNavigate("medicines");
-    else if (q.includes("doctor") || q.includes("appoint") || q.includes("clinic")) onNavigate("appointments");
-    else if (q.includes("family") || q.includes("photo") || q.includes("tree") || q.includes("parivar") || q.includes("પરિવાર")) onNavigate("family_tree");
-    else if (q.includes("remind") || q.includes("routine") || q.includes("dinacharya") || q.includes("દિનચર્યા")) onNavigate("routine");
-    else if (q.includes("garden") || q.includes("plant") || q.includes("bagicha")) onNavigate("garden");
-    else if (q.includes("cultural") || q.includes("song") || q.includes("festival") || q.includes("garba") || q.includes("bhajan")) onNavigate("cultural");
-    else if (q.includes("caregiver") || q.includes("portal") || q.includes("dashboard")) onNavigate(role === "caregiver" ? "caregiver" : "home");
-    else if (q.includes("setting") || q.includes("profile") || q.includes("account")) onNavigate("settings");
-    else if (q.includes("sos") || q.includes("emergency") || q.includes("help") || q.includes("madad")) {
+    } else if (
+      q.includes("yoga") || q.includes("exercise") || q.includes("gym") || q.includes("breath") ||
+      q.includes("surya") || q.includes("anulom") || q.includes("squat") || q.includes("stretch") ||
+      q.includes("meditation") || q.includes("vyayam") || q.includes("योग") || q.includes("व्यायाम")
+    ) {
+      onNavigate("yoga");
+    } else if (
+      q.includes("game") || q.includes("puzzle") || q.includes("khel") || q.includes("રમત") ||
+      q.includes("match") || q.includes("pattern") || q.includes("bingo") || q.includes("recall") ||
+      q.includes("sequence") || q.includes("quiz")
+    ) {
+      onNavigate("games");
+    } else if (
+      q.includes("med") || q.includes("pill") || q.includes("dawa") || q.includes("દવા") ||
+      q.includes("tablet") || q.includes("capsule") || q.includes("refill") || q.includes("दवा")
+    ) {
+      onNavigate("medicines");
+    } else if (q.includes("doctor") || q.includes("appoint") || q.includes("clinic") || q.includes("checkup")) {
+      onNavigate("appointments");
+    } else if (q.includes("family") || q.includes("photo") || q.includes("tree") || q.includes("parivar") || q.includes("પરિવાર")) {
+      onNavigate("family_tree");
+    } else if (q.includes("remind") || q.includes("routine") || q.includes("dinacharya") || q.includes("દિનચર્યા")) {
+      onNavigate("routine");
+    } else if (q.includes("garden") || q.includes("plant") || q.includes("bagicha")) {
+      onNavigate("garden");
+    } else if (
+      q.includes("cultural") || q.includes("song") || q.includes("festival") || q.includes("garba") ||
+      q.includes("bhajan") || q.includes("bihu") || q.includes("assam") || q.includes("kaziranga") ||
+      q.includes("meghalaya") || q.includes("sikkim") || q.includes("manipur") || q.includes("mizoram") ||
+      q.includes("nagaland") || q.includes("tripura") || q.includes("arunachal") || q.includes("heritage") ||
+      q.includes("dance") || q.includes("craft") || q.includes("india")
+    ) {
+      onNavigate("cultural");
+    } else if (q.includes("caregiver") || q.includes("portal") || q.includes("dashboard")) {
+      onNavigate(role === "caregiver" ? "caregiver" : "home");
+    } else if (q.includes("setting") || q.includes("profile") || q.includes("account")) {
+      onNavigate("settings");
+    } else if (q.includes("sos") || q.includes("emergency") || q.includes("help") || q.includes("madad")) {
       if (onOpenSos) onOpenSos();
       else onNavigate("home");
     } else {
