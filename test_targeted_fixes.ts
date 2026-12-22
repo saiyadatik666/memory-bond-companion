@@ -917,6 +917,57 @@ async function run() {
     assert.equal(notifSvc.resolveNotificationMelody("medicine", "morning_flute"), "morning_flute");
   });
 
+  // -------------------------------------------------------------------------
+  // 19. Resilient Caregiver Auth (Local Account Store + Old Password Login)
+  // -------------------------------------------------------------------------
+  await test("Local caregiver account registers, logs in with saved password, rejects wrong password, and resets cleanly", async () => {
+    const hadWindow = "window" in globalThis;
+    if (!hadWindow) (globalThis as any).window = globalThis;
+    try {
+      localStorage.removeItem("mb_local_caregiver_accounts_v1");
+      const reg = await auth.registerLocalCaregiverAccount({
+        email: "SaiyadAtik666@gmail.com",
+        password: "OldPassword123",
+        fullName: "Atik Saiyad",
+        cloudSynced: false,
+      });
+      assert.equal(reg.email, "saiyadatik666@gmail.com");
+      assert.equal(auth.hasLocalCaregiverAccount("saiyadatik666@gmail.com"), true);
+
+      const okRes = await auth.authenticateLocalCaregiverAccount("saiyadatik666@gmail.com", "OldPassword123");
+      assert.equal(okRes.ok, true);
+      if (okRes.ok) {
+        assert.equal(okRes.account.fullName, "Atik Saiyad");
+      }
+
+      const badRes = await auth.authenticateLocalCaregiverAccount("saiyadatik666@gmail.com", "WrongPass");
+      assert.equal(badRes.ok, false);
+      if (!badRes.ok) {
+        assert.equal(badRes.reason, "wrong_password");
+      }
+
+      const missingRes = await auth.authenticateLocalCaregiverAccount("unknown@example.com", "OldPassword123");
+      assert.equal(missingRes.ok, false);
+      if (!missingRes.ok) {
+        assert.equal(missingRes.reason, "not_found");
+      }
+
+      const updated = await auth.updateLocalCaregiverPassword("saiyadatik666@gmail.com", "NewPassword456");
+      assert.equal(updated, true);
+
+      const newOk = await auth.authenticateLocalCaregiverAccount("saiyadatik666@gmail.com", "NewPassword456");
+      assert.equal(newOk.ok, true);
+    } finally {
+      if (!hadWindow) delete (globalThis as any).window;
+    }
+  });
+
+  await test("isConnectionOrConfigError detects network/fetch/missing-env errors accurately", () => {
+    assert.equal(auth.isConnectionOrConfigError(new TypeError("Failed to fetch")), true);
+    assert.equal(auth.isConnectionOrConfigError(new Error("Missing Supabase environment variable(s): SUPABASE_URL")), true);
+    assert.equal(auth.isConnectionOrConfigError(new Error("Invalid login credentials")), false);
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

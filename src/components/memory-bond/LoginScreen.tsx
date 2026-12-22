@@ -31,7 +31,14 @@ import { speakText } from "@/lib/voiceParser";
 import { connectSeniorToCaregiver } from "@/lib/caregiverConnectionService";
 import { MemoryBondLogo } from "./MemoryBondLogo";
 import { SeniorInterestsScreen } from "./SeniorInterestsScreen";
-import { saveActiveSession } from "@/lib/authGuards";
+import {
+  saveActiveSession,
+  authenticateLocalCaregiverAccount,
+  hasLocalCaregiverAccount,
+  isConnectionOrConfigError,
+  registerLocalCaregiverAccount,
+  updateLocalCaregiverPassword,
+} from "@/lib/authGuards";
 import { syncUserProfile, checkOAuthRedirectError } from "@/lib/userProfileService";
 
 interface LoginScreenProps {
@@ -53,6 +60,8 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showLocalReset, setShowLocalReset] = useState(false);
+  const [resetNewPassword, setResetNewPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<"google" | "facebook" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -114,9 +123,40 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     return existing;
   };
 
+  const completeCaregiverSignIn = (params: {
+    userId: string;
+    email: string;
+    fullName: string;
+    caregiverCode?: string;
+    message: string;
+  }) => {
+    const caregiverCode = params.caregiverCode || getOrCreateCaregiverCode(params.userId);
+    saveActiveSession({
+      userId: params.userId,
+      role: "caregiver",
+      email: params.email,
+      fullName: params.fullName,
+      caregiverCode,
+    });
+    localStorage.setItem("mb_welcome_completed", "true");
+
+    store.updateProfile({
+      full_name: params.fullName,
+      role: "caregiver",
+    });
+    store.setRole("caregiver");
+    store.reloadUserData?.();
+
+    setSuccessMessage(params.message);
+    setTimeout(() => {
+      onAuthenticated("caregiver");
+    }, 500);
+  };
+
   // CAREGIVER AUTHENTICATION
   const handleCaregiverAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -135,114 +175,159 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
           throw new Error("Passwords do not match.");
         }
 
-        const { data, error } = await supabase.auth.signUp({
-          email: emailTrimmed,
-          password,
-          options: {
-            data: {
-              full_name: fullName.trim() || "Caregiver",
-              role: "caregiver",
+        let cloudData: { user: Parameters<typeof syncUserProfile>[0] | null; session: unknown } | null = null;
+        let cloudError: unknown = null;
+        try {
+          const res = await supabase.auth.signUp({
+            email: emailTrimmed,
+            password,
+            options: {
+              data: {
+                full_name: fullName.trim() || "Caregiver",
+                role: "caregiver",
+              },
             },
-          },
-        });
+          });
+          cloudData = res.data;
+          cloudError = res.error;
+        } catch (thrown) {
+          cloudError = thrown;
+        }
 
-        if (error) {
-          const errLower = error.message?.toLowerCase() || "";
+        if (cloudError) {
+          const errObj = typeof cloudError === "object" && cloudError !== null ? (cloudError as Record<string, unknown>) : null;
+          const errLower = String(errObj?.message || (cloudError instanceof Error ? cloudError.message : "")).toLowerCase();
           if (errLower.includes("already registered") || errLower.includes("already exists")) {
             throw new Error("An account with this email already exists. Please sign in instead.");
           }
-          throw error;
+          if (isConnectionOrConfigError(cloudError) || errObj?.status === 429 || errLower.includes("rate limit")) {
+            if (hasLocalCaregiverAccount(emailTrimmed)) {
+              throw new Error("An account with this email already exists on this device. Please sign in with your password.");
+            }
+            const localAcc = await registerLocalCaregiverAccount({
+              email: emailTrimmed,
+              password,
+              fullName: fullName.trim() || "Caregiver",
+              cloudSynced: false,
+            });
+            completeCaregiverSignIn({
+              userId: localAcc.userId,
+              email: localAcc.email,
+              fullName: localAcc.fullName,
+              caregiverCode: localAcc.caregiverCode,
+              message: "Caregiver account created! Opening Caregiver Dashboard...",
+            });
+            return;
+          }
+          throw cloudError;
         }
 
-        if (data.user) {
-          const synced = await syncUserProfile(data.user, "caregiver");
-          const caregiverCode = getOrCreateCaregiverCode(data.user.id);
+        if (cloudData?.user) {
+          const synced = await syncUserProfile(cloudData.user, "caregiver");
+          const caregiverCode = getOrCreateCaregiverCode(cloudData.user.id);
           const resolvedName = synced.full_name || fullName.trim() || "Caregiver";
 
-          saveActiveSession({
-            userId: data.user.id,
-            role: "caregiver",
-            email: data.user.email || emailTrimmed,
+          await registerLocalCaregiverAccount({
+            email: cloudData.user.email || emailTrimmed,
+            password,
             fullName: resolvedName,
+            userId: cloudData.user.id,
             caregiverCode,
+            cloudSynced: true,
           });
-          localStorage.setItem("mb_welcome_completed", "true");
 
-          store.updateProfile({
-            full_name: resolvedName,
-            role: "caregiver",
-          });
-          store.setRole("caregiver");
-          store.reloadUserData?.();
-
-          if (!data.session) {
-            setSuccessMessage("Caregiver account created! If email confirmation is required, please check your inbox before signing in.");
+          if (!cloudData.session) {
+            setSuccessMessage("Caregiver account created! Your credentials are also saved on this device so you can sign in anytime.");
           } else {
-            setSuccessMessage("Caregiver account created! Opening Caregiver Dashboard...");
-            setTimeout(() => {
-              onAuthenticated("caregiver");
-            }, 600);
+            completeCaregiverSignIn({
+              userId: cloudData.user.id,
+              email: cloudData.user.email || emailTrimmed,
+              fullName: resolvedName,
+              caregiverCode,
+              message: "Caregiver account created! Opening Caregiver Dashboard...",
+            });
           }
         }
       } else {
-        // Sign in - strictly authenticates existing account
+        // Sign in - tries cloud first, then verifies against saved device account
         const emailTrimmed = email.trim();
         if (!emailTrimmed || !password.trim()) {
           throw new Error("Please enter both your email and password.");
         }
 
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: emailTrimmed,
-          password,
-        });
-
-        if (error) {
-          console.warn("[Auth] Sign-in error:", error);
-          const errLower = error.message?.toLowerCase() || "";
-          if (errLower.includes("invalid login credentials") || error.status === 400) {
-            throw new Error("Incorrect email or password. Please try again. If you don't have an account, please create one first.");
-          }
-          if (errLower.includes("email not confirmed")) {
-            throw new Error("Your email address is not verified yet. Please check your email inbox for the confirmation link.");
-          }
-          if (errLower.includes("fetch") || errLower.includes("network") || errLower.includes("connection")) {
-            throw new Error("We couldn't connect right now. Please check your internet connection and try again.");
-          }
-          throw error;
+        let cloudUser: Parameters<typeof syncUserProfile>[0] | null = null;
+        let cloudError: unknown = null;
+        try {
+          const res = await supabase.auth.signInWithPassword({
+            email: emailTrimmed,
+            password,
+          });
+          cloudUser = res.data?.user || null;
+          cloudError = res.error;
+        } catch (thrown) {
+          cloudError = thrown;
         }
 
-        const user = data.user;
-        if (!user) {
-          throw new Error("No account found with this email. Please create an account first.");
+        if (cloudUser) {
+          const synced = await syncUserProfile(cloudUser, "caregiver");
+          const caregiverCode = getOrCreateCaregiverCode(cloudUser.id);
+          const name = synced.full_name || cloudUser.user_metadata?.full_name || emailTrimmed.split("@")[0] || "Caregiver";
+
+          await registerLocalCaregiverAccount({
+            email: cloudUser.email || emailTrimmed,
+            password,
+            fullName: name,
+            userId: cloudUser.id,
+            caregiverCode,
+            cloudSynced: true,
+          });
+
+          completeCaregiverSignIn({
+            userId: cloudUser.id,
+            email: cloudUser.email || emailTrimmed,
+            fullName: name,
+            caregiverCode,
+            message: "Welcome back! Opening Caregiver Dashboard...",
+          });
+          return;
         }
 
-        const synced = await syncUserProfile(user, "caregiver");
-        const caregiverCode = getOrCreateCaregiverCode(user.id);
-        const name = synced.full_name || user.user_metadata?.full_name || emailTrimmed.split("@")[0] || "Caregiver";
+        const cloudErrObj = typeof cloudError === "object" && cloudError !== null ? (cloudError as Record<string, unknown>) : null;
+        const errLower = String(cloudErrObj?.message || (cloudError instanceof Error ? cloudError.message : "")).toLowerCase();
+        const isInvalidCreds = errLower.includes("invalid login credentials") || cloudErrObj?.status === 400;
+        const isNetworkOrConfig = isConnectionOrConfigError(cloudError);
 
-        saveActiveSession({
-          userId: user.id,
-          role: "caregiver",
-          email: user.email || emailTrimmed,
-          fullName: name,
-          caregiverCode,
-        });
-        localStorage.setItem("mb_welcome_completed", "true");
+        if (isNetworkOrConfig || isInvalidCreds || !cloudUser) {
+          const localAuth = await authenticateLocalCaregiverAccount(emailTrimmed, password);
+          if (localAuth.ok) {
+            completeCaregiverSignIn({
+              userId: localAuth.account.userId,
+              email: localAuth.account.email,
+              fullName: localAuth.account.fullName,
+              caregiverCode: localAuth.account.caregiverCode,
+              message: "Welcome back! Signed in with your saved account...",
+            });
+            return;
+          }
+          if (localAuth.reason === "wrong_password") {
+            throw new Error("Incorrect password for this account. Please enter your saved password or tap 'Forgot password?'.");
+          }
+        }
 
-        store.updateProfile({
-          full_name: name,
-          role: "caregiver",
-        });
-        store.setRole("caregiver");
-        store.reloadUserData?.();
-
-        setSuccessMessage("Welcome back! Opening Caregiver Dashboard...");
-        setTimeout(() => {
-          onAuthenticated("caregiver");
-        }, 500);
+        if (errLower.includes("email not confirmed")) {
+          throw new Error("Your email address is not verified yet. Please check your email inbox for the confirmation link.");
+        }
+        if (isNetworkOrConfig) {
+          throw new Error("No saved account found for this email while offline. Tap 'Create Account' above to register, or use 1-Click Demo Access below.");
+        }
+        if (isInvalidCreds) {
+          throw new Error("Incorrect email or password. If you don't have an account yet, tap 'Create Account' above.");
+        }
+        throw cloudError || new Error("No account found with this email. Please create an account first.");
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || "Authentication failed. Please check credentials or use Demo Access below.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMessage(msg || "Authentication failed. Please check credentials or use Demo Access below.");
     } finally {
       setIsLoading(false);
     }
@@ -258,6 +343,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     setIsLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setShowLocalReset(false);
     try {
       const redirectOrigin = typeof window !== "undefined"
         ? window.location.origin
@@ -267,10 +353,36 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
       });
       if (error) throw error;
       setSuccessMessage(`Password recovery instructions sent to ${emailTrimmed}! Please check your email inbox.`);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Could not send password reset email. Please verify your email and try again.");
+    } catch (err: unknown) {
+      if (isConnectionOrConfigError(err) && hasLocalCaregiverAccount(emailTrimmed)) {
+        setShowLocalReset(true);
+        setSuccessMessage("Cloud email reset is offline right now, so you can set a new password for your saved account below.");
+      } else if (isConnectionOrConfigError(err)) {
+        setErrorMessage("Cloud password reset is currently unavailable offline, and no saved account was found for this email. You can create an account or use 1-Click Demo Access.");
+      } else {
+        const msg = err instanceof Error ? err.message : undefined;
+        setErrorMessage(msg || "Could not send password reset email. Please verify your email and try again.");
+      }
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleLocalPasswordReset = async () => {
+    const emailTrimmed = email.trim();
+    if (!resetNewPassword || resetNewPassword.length < 6) {
+      setErrorMessage("New password must be at least 6 characters long.");
+      return;
+    }
+    const updated = await updateLocalCaregiverPassword(emailTrimmed, resetNewPassword);
+    if (updated) {
+      setPassword(resetNewPassword);
+      setResetNewPassword("");
+      setShowLocalReset(false);
+      setErrorMessage(null);
+      setSuccessMessage("Password updated! Tap 'Sign In to Caregiver Portal' to continue.");
+    } else {
+      setErrorMessage("Could not find a saved account for this email.");
     }
   };
 
@@ -329,8 +441,10 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
           );
         }
         // Network/connection error
-        if (msg.includes("fetch") || msg.includes("network") || msg.includes("connection")) {
-          throw new Error("We couldn't connect right now. Please check your internet connection and try again.");
+        if (isConnectionOrConfigError(error)) {
+          throw new Error(
+            `Could not reach ${providerName} sign-in right now. Please sign in with Email & Password or Create Account above, or use 1-Click Demo Access below.`
+          );
         }
         throw error;
       }
@@ -836,7 +950,12 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
         <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-secondary/60 border border-border text-xs font-bold">
           <button
             type="button"
-            onClick={() => setAuthMode("signin")}
+            onClick={() => {
+              setAuthMode("signin");
+              setErrorMessage(null);
+              setSuccessMessage(null);
+              setShowLocalReset(false);
+            }}
             className={`py-2 rounded-xl transition-all cursor-pointer ${
               authMode === "signin"
                 ? "bg-primary text-white shadow-xs font-black"
@@ -847,7 +966,12 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
           </button>
           <button
             type="button"
-            onClick={() => setAuthMode("signup")}
+            onClick={() => {
+              setAuthMode("signup");
+              setErrorMessage(null);
+              setSuccessMessage(null);
+              setShowLocalReset(false);
+            }}
             className={`py-2 rounded-xl transition-all cursor-pointer ${
               authMode === "signup"
                 ? "bg-primary text-white shadow-xs font-black"
@@ -912,6 +1036,24 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
             </div>
           </div>
 
+          {/* Confirm Password (sign-up mode only) */}
+          {authMode === "signup" && (
+            <div className="space-y-1">
+              <Label className="text-xs font-bold">{t("confirmPassword") || "Confirm Password"}</Label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type={showPassword ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-11 pl-10 rounded-2xl text-sm font-semibold bg-secondary/30"
+                  required
+                />
+              </div>
+            </div>
+          )}
+
           {/* Forgot password (sign-in mode only) */}
           {authMode === "signin" && (
             <div className="text-right">
@@ -923,6 +1065,29 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
               >
                 Forgot password?
               </button>
+            </div>
+          )}
+
+          {/* Inline saved-account password reset when cloud reset is offline */}
+          {showLocalReset && authMode === "signin" && (
+            <div className="p-3 rounded-2xl bg-secondary/50 border border-border space-y-2">
+              <Label className="text-xs font-bold">New Password (min 6 characters)</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="password"
+                  value={resetNewPassword}
+                  onChange={(e) => setResetNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="h-10 rounded-xl text-sm bg-background"
+                />
+                <Button
+                  type="button"
+                  onClick={handleLocalPasswordReset}
+                  className="h-10 rounded-xl px-4 font-bold text-xs shrink-0"
+                >
+                  Save Password
+                </Button>
+              </div>
             </div>
           )}
 
