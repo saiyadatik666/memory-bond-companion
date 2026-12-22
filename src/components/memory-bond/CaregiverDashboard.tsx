@@ -80,6 +80,8 @@ export function CaregiverDashboard({
   const [newTaskTitle, setNewTaskTitle] = useState<string>("");
   const [newTaskTime, setNewTaskTime] = useState<string>("09:00");
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [dashboardCategory, setDashboardCategory] = useState<"all" | "overview" | "health" | "family" | "alerts">("all");
+  const [showGuide, setShowGuide] = useState<boolean>(true);
 
   const taskItems = store.reminders || [];
   const allTasksSelected = taskItems.length > 0 && selectedTaskIds.length === taskItems.length;
@@ -297,7 +299,46 @@ export function CaregiverDashboard({
   }
 
   return (
-    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6 select-none box-border">
+    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-5 select-none box-border">
+      {/* CAREGIVER QUICK GUIDE (3 Simple Steps) */}
+      <div className="rounded-2xl border border-[#D0E2FF] bg-[#F4F8FD] px-4 py-3.5 sm:px-5 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#0F243E]">
+            <ShieldCheck className="h-4 w-4 text-[#1E6FD9] shrink-0" />
+            <span>Caregiver Quick Guide — How It Works</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            className="text-xs font-bold text-[#1E6FD9] hover:underline cursor-pointer min-h-[32px] px-2"
+          >
+            {showGuide ? "Hide Guide" : "Show Guide"}
+          </button>
+        </div>
+        {showGuide && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
+              <div className="font-black text-[#1E6FD9]">1. Connect Senior</div>
+              <p className="text-[#5B728D] font-medium mt-0.5">
+                Share the QR code or pairing code below on your senior&apos;s login screen.
+              </p>
+            </div>
+            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
+              <div className="font-black text-[#0F766E]">2. Set Tasks &amp; Medicines</div>
+              <p className="text-[#5B728D] font-medium mt-0.5">
+                Add daily care tasks, medicines, and timings — everything syncs live.
+              </p>
+            </div>
+            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
+              <div className="font-black text-[#4338CA]">3. Monitor &amp; Send Voice</div>
+              <p className="text-[#5B728D] font-medium mt-0.5">
+                Verify medicine photos, track hydration, and record your own voice wishes.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* 1. CAREGIVER UNIQUE QR + PAIRING IDENTITY (Very Top) */}
       <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-8 shadow-xs space-y-5">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -477,7 +518,34 @@ export function CaregiverDashboard({
         )}
       </div>
 
+      {/* CATEGORY FILTER TABS (Organizes all sections cleanly without hiding features) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+        {(
+          [
+            { id: "all", label: "All Sections" },
+            { id: "overview", label: "Overview & Actions" },
+            { id: "health", label: "Health & Medicines" },
+            { id: "family", label: "Family & Voice" },
+            { id: "alerts", label: "Alerts & Analytics" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setDashboardCategory(tab.id)}
+            className={`min-h-[44px] px-4 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer border ${
+              dashboardCategory === tab.id
+                ? "bg-[#1E6FD9] text-white border-[#1E6FD9] shadow-xs"
+                : "bg-white text-[#486581] border-[#DCE6F2] hover:bg-[#F4F8FD]"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* SECTION 25: CAREGIVER HOME — TODAY'S OVERVIEW */}
+      {(dashboardCategory === "all" || dashboardCategory === "overview") && (
       <div className="rounded-3xl border border-sky-100 bg-gradient-to-br from-sky-50/80 via-white to-white p-5 sm:p-7 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -645,15 +713,20 @@ export function CaregiverDashboard({
           </div>
         )}
       </div>
+      )}
 
       {/* 30-MIN ADVANCE ALERTS & SIDE-BY-SIDE MEDICINE PHOTO VERIFICATION */}
-      <CaregiverPhotoVerifyCard store={store} />
+      {(dashboardCategory === "all" || dashboardCategory === "health") && (
+        <CaregiverPhotoVerifyCard store={store} />
+      )}
 
       {/* ROUTINE DRIFT, DOCTOR VISIT SUMMARY PDF, VOICE POSTCARDS & SHIFT HANDOVER */}
-      <CaregiverExtrasSection
-        store={store}
-        onOpenDoctorSummary={() => setIsDoctorSummaryOpen(true)}
-      />
+      {(dashboardCategory === "all" || dashboardCategory === "family") && (
+        <CaregiverExtrasSection
+          store={store}
+          onOpenDoctorSummary={() => setIsDoctorSummaryOpen(true)}
+        />
+      )}
 
       <DoctorVisitSummaryModal
         isOpen={isDoctorSummaryOpen}
@@ -663,6 +736,8 @@ export function CaregiverDashboard({
       />
 
       {/* SECTION: CAREGIVER MONTHLY SUMMARY & HEALTH MONITORING */}
+      {(dashboardCategory === "all" || dashboardCategory === "health") && (
+        <>
       <div className="rounded-3xl border border-[#DCE6F2] bg-white p-5 sm:p-7 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
@@ -759,8 +834,12 @@ export function CaregiverDashboard({
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Senior Profile & Status Snapshot */}
+      {(dashboardCategory === "all" || dashboardCategory === "overview") && (
+      <>
       <div className="rounded-3xl border-2 border-border bg-card p-6 sm:p-8 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -1286,8 +1365,12 @@ export function CaregiverDashboard({
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* CAREGIVER / FAMILY CARE & CONTACTS (Requirement 10) */}
+      {(dashboardCategory === "all" || dashboardCategory === "family") && (
+      <>
       <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1498,8 +1581,12 @@ export function CaregiverDashboard({
           })}
         </div>
       </div>
+      </>
+      )}
 
       {/* SECTION 26: CAREGIVER MOBILE ANALYTICS (Single Focused Chart + Category Tabs) */}
+      {(dashboardCategory === "all" || dashboardCategory === "alerts") && (
+      <>
       <div className="rounded-3xl border-2 border-border bg-card p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1714,6 +1801,8 @@ export function CaregiverDashboard({
             </Button>
           </div>
         </div>
+      )}
+      </>
       )}
 
       {/* SECTION 31: WEEKLY SUMMARY REPORT MODAL */}

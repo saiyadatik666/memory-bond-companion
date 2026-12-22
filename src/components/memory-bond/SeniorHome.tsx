@@ -36,8 +36,7 @@ import { useI18n } from "@/lib/i18n";
 import { getLocalDateKey, getMedicineSlotStatuses, getMedicineStockMetrics, getSavedGameLevel } from "@/lib/careLogic";
 import { speakText, stopSpeaking } from "@/lib/voiceParser";
 import { MedicinePhotoFlowModal, PillVisualBadge } from "./MedicinePhotoFlowModal";
-import { YaadeinSlideshowModal } from "./YaadeinSlideshowModal";
-import { PersonRecognitionModal } from "./PersonRecognitionModal";
+import { FamilyYaadeinModal } from "./FamilyYaadeinModal";
 import { OrientationCardModal } from "./OrientationCardModal";
 import { AmbientCalmModal } from "./AmbientCalmModal";
 
@@ -66,8 +65,7 @@ export function SeniorHome({
   const [justDrankWater, setJustDrankWater] = useState<boolean>(false);
   const [moodSavedToast, setMoodSavedToast] = useState<string | null>(null);
   const [activePhotoMed, setActivePhotoMed] = useState<Medicine | null>(null);
-  const [isYaadeinOpen, setIsYaadeinOpen] = useState(false);
-  const [isWhoIsThisOpen, setIsWhoIsThisOpen] = useState(false);
+  const [isFamilyYaadeinOpen, setIsFamilyYaadeinOpen] = useState(false);
   const [isOrientationOpen, setIsOrientationOpen] = useState(false);
   const [isCalmOpen, setIsCalmOpen] = useState(false);
   const [checkInDone, setCheckInDone] = useState(false);
@@ -546,39 +544,21 @@ export function SeniorHome({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           <button
             type="button"
-            onClick={() => setIsYaadeinOpen(true)}
-            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#F59E0B] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
+            onClick={() => setIsFamilyYaadeinOpen(true)}
+            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#1E6FD9] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
           >
             <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#92400E] flex items-center justify-center">
               <Heart className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <div className="text-xs sm:text-sm font-black text-[#0F243E]">
-                {isHi ? "यादें स्लाइडशो" : "Yaadein Slideshow"}
+                {isHi ? "अपने व यादें" : "Family & Yaadein"}
               </div>
               <div className="text-[11px] font-semibold text-[#5B728D]">
-                {isHi ? "तस्वीरें व मधुर धुन" : "Photos & soft tone"}
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsWhoIsThisOpen(true)}
-            className="p-4 rounded-2xl bg-white border border-[#E2EAF5] hover:border-[#1E6FD9] text-left shadow-2xs cursor-pointer flex flex-col gap-2 min-h-[104px]"
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#EBF3FC] text-[#1E6FD9] flex items-center justify-center">
-              <Users className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="text-xs sm:text-sm font-black text-[#0F243E]">
-                {isHi ? "ये कौन हैं?" : "Who Is This?"}
-              </div>
-              <div className="text-[11px] font-semibold text-[#5B728D]">
-                {isHi ? "बड़े फ़ोटो से पहचानें" : "Large family photos"}
+                {isHi ? "तस्वीरें, पहचान व स्लाइडशो" : "Slideshow & Who Is This?"}
               </div>
             </div>
           </button>
@@ -1049,14 +1029,9 @@ export function SeniorHome({
           onClose={() => setActivePhotoMed(null)}
         />
       )}
-      <YaadeinSlideshowModal
-        isOpen={isYaadeinOpen}
-        onClose={() => setIsYaadeinOpen(false)}
-        store={store}
-      />
-      <PersonRecognitionModal
-        isOpen={isWhoIsThisOpen}
-        onClose={() => setIsWhoIsThisOpen(false)}
+      <FamilyYaadeinModal
+        isOpen={isFamilyYaadeinOpen}
+        onClose={() => setIsFamilyYaadeinOpen(false)}
         store={store}
       />
       <OrientationCardModal
