@@ -299,107 +299,123 @@ export function CaregiverDashboard({
   }
 
   return (
-    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-5 select-none box-border">
-      {/* CAREGIVER QUICK GUIDE (3 Simple Steps) */}
-      <div className="rounded-2xl border border-[#D0E2FF] bg-[#F4F8FD] px-4 py-3.5 sm:px-5 flex flex-col gap-3">
+    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6 select-none box-border pb-6">
+      {/* CAREGIVER QUICK GUIDE (Warm Honey / Editorial Strip) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="rounded-3xl border border-[#FDE68A] bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7]/50 to-[#FFF7ED] px-5 py-4 shadow-xs flex flex-col gap-3"
+      >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#0F243E]">
-            <ShieldCheck className="h-4 w-4 text-[#1E6FD9] shrink-0" />
-            <span>Caregiver Quick Guide — How It Works</span>
+          <div className="flex items-center gap-2.5 text-sm font-black text-[#78350F] font-display tracking-tight">
+            <span className="w-8 h-8 rounded-xl bg-[#F59E0B] text-white flex items-center justify-center shadow-2xs shrink-0">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <span>Caregiver Quick Guide — 3 Simple Steps</span>
           </div>
           <button
             type="button"
             onClick={() => setShowGuide((v) => !v)}
-            className="text-xs font-bold text-[#1E6FD9] hover:underline cursor-pointer min-h-[32px] px-2"
+            className="text-xs font-black text-[#92400E] bg-white/80 hover:bg-white border border-[#FDE68A] rounded-full cursor-pointer min-h-[34px] px-3.5 transition-colors"
           >
             {showGuide ? "Hide Guide" : "Show Guide"}
           </button>
         </div>
         {showGuide && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
-              <div className="font-black text-[#1E6FD9]">1. Connect Senior</div>
-              <p className="text-[#5B728D] font-medium mt-0.5">
-                Share the QR code or pairing code below on your senior&apos;s login screen.
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-2xl bg-white/95 border border-[#FDE68A] p-3.5 shadow-2xs">
+              <div className="font-black text-[#1E40AF] font-display text-sm">1. Connect Senior</div>
+              <p className="text-[#475569] font-medium mt-1 leading-relaxed">
+                Share the QR pass or pairing code below on your senior&apos;s login screen.
               </p>
             </div>
-            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
-              <div className="font-black text-[#0F766E]">2. Set Tasks &amp; Medicines</div>
-              <p className="text-[#5B728D] font-medium mt-0.5">
+            <div className="rounded-2xl bg-white/95 border border-[#A7F3D0] p-3.5 shadow-2xs">
+              <div className="font-black text-[#047857] font-display text-sm">2. Set Tasks &amp; Medicines</div>
+              <p className="text-[#475569] font-medium mt-1 leading-relaxed">
                 Add daily care tasks, medicines, and timings — everything syncs live.
               </p>
             </div>
-            <div className="rounded-xl bg-white border border-[#E2EAF5] p-3">
-              <div className="font-black text-[#4338CA]">3. Monitor &amp; Send Voice</div>
-              <p className="text-[#5B728D] font-medium mt-0.5">
-                Verify medicine photos, track hydration, and record your own voice wishes.
+            <div className="rounded-2xl bg-white/95 border border-[#C7D2FE] p-3.5 shadow-2xs">
+              <div className="font-black text-[#4338CA] font-display text-sm">3. Monitor &amp; Send Voice</div>
+              <p className="text-[#475569] font-medium mt-1 leading-relaxed">
+                Verify wrapper photos, check hydration, and record your own voice wishes.
               </p>
             </div>
           </div>
         )}
-      </div>
+      </motion.div>
 
-      {/* 1. CAREGIVER UNIQUE QR + PAIRING IDENTITY (Very Top) */}
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-8 shadow-xs space-y-5">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      {/* 1. CAREGIVER UNIQUE QR + PAIRING IDENTITY (Premium Deep Sapphire Pass) */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, delay: 0.05 }}
+        className="rounded-[28px] bg-gradient-to-br from-[#0F243E] via-[#163A63] to-[#1E4E84] text-white p-6 sm:p-8 shadow-lg space-y-5 relative overflow-hidden"
+      >
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-3 max-w-xl">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-[#EBF3FC] text-[#1E6FD9] border border-[#D0E2FF] flex items-center gap-1.5">
-                <QrCode className="h-3.5 w-3.5" /> {t("caregiverPairingIdentity") || "Caregiver Pairing Identity"}
+              <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-white/15 text-sky-100 border border-white/20 flex items-center gap-1.5 backdrop-blur-xs">
+                <QrCode className="h-3.5 w-3.5" /> {t("caregiverPairingIdentity") || "Caregiver Pairing Pass"}
               </span>
-              <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> {t("secureLinkActive") || "Secure Link Active"}
+              <span className="text-xs text-emerald-300 font-bold flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5" /> {t("secureLinkActive") || "Secure Link Active"}
               </span>
             </div>
-            <h3 className="text-xl sm:text-2xl font-black text-[#0F243E]">
+            <h3 className="text-2xl sm:text-3xl font-black text-white font-display tracking-tight">
               {t("uniqueSeniorLinkingQrCode") || "Unique Senior Linking QR & Code"}
             </h3>
-            <p className="text-sm text-[#5B728D] leading-relaxed">
-              {t("shareQrCodeDesc") || "Share this unique QR code or connection code to securely link your elderly family member's device. When they scan this code from their login screen, their account links exclusively to your caregiver profile."}
+            <p className="text-sm text-sky-100/85 leading-relaxed font-medium">
+              {t("shareQrCodeDesc") || "Scan this QR code or enter your pairing code on the Senior Login screen to link devices instantly."}
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2]">
-                <span className="text-xs text-[#5B728D] font-bold">{t("pairingCode") || "Pairing Code:"}</span>
-                <span className="font-mono font-black text-lg text-[#1E6FD9] tracking-wider">
+              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white/10 border border-white/25 backdrop-blur-xs">
+                <span className="text-xs text-sky-200 font-bold">{t("pairingCode") || "Pairing Code:"}</span>
+                <span className="font-mono font-black text-lg text-white tracking-widest">
                   {caregiverUniqueCode}
                 </span>
               </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
                 onClick={handleCopyCaregiverCode}
-                className="h-11 rounded-2xl text-xs gap-1.5 font-bold cursor-pointer hover:border-[#1E6FD9]"
+                className="h-11 px-5 rounded-2xl text-xs gap-1.5 font-black cursor-pointer bg-white text-[#0F243E] hover:bg-sky-50 shadow-sm"
               >
                 <Copy className="h-4 w-4" />
-                {copiedCode ? (t("copiedToClipboard") || "Copied to Clipboard!") : (t("copyCode") || "Copy Code")}
+                {copiedCode ? (t("copiedToClipboard") || "Copied!") : (t("copyCode") || "Copy Code")}
               </Button>
             </div>
           </div>
 
-          <div className="flex flex-col items-center gap-2 p-4 rounded-3xl bg-[#F8FAFC] border border-[#DCE6F2] shrink-0">
-            <QRCodeDisplay value={signedPairingToken || caregiverUniqueCode} size={180} />
-            <span className="text-[11px] font-bold text-[#5B728D] tracking-wide">
+          <div className="flex flex-col items-center gap-2 p-4 rounded-3xl bg-white text-[#0F243E] shadow-xl shrink-0">
+            <QRCodeDisplay value={signedPairingToken || caregiverUniqueCode} size={172} />
+            <span className="text-[11px] font-black text-[#475569] tracking-wide uppercase">
               {t("scanFromSeniorLogin") || "Scan from Senior Login"}
             </span>
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      {/* 2. CAREGIVER TASK LIST (Select All + Delete Selected + Add Task) */}
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-6 sm:p-7 shadow-xs space-y-4">
+      {/* 2. CAREGIVER TASK LIST (Fresh Mint / Sage Surface + Select All + Bulk Delete) */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, delay: 0.1 }}
+        className="rounded-[28px] border-2 border-[#A7F3D0] bg-gradient-to-br from-[#ECFDF5]/80 via-white to-[#F0FDF4]/60 p-6 sm:p-7 shadow-sm space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#EBF3FC] border border-[#D0E2FF] text-[#1E6FD9] flex items-center justify-center shrink-0">
-              <ClipboardList className="h-5 w-5" />
+            <div className="w-12 h-12 rounded-2xl bg-[#059669] text-white flex items-center justify-center shadow-sm shrink-0">
+              <ClipboardList className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-lg sm:text-xl font-black text-[#0F243E]">
+              <h3 className="text-xl sm:text-2xl font-black text-[#064E3B] font-display tracking-tight">
                 Caregiver Task List
               </h3>
-              <p className="text-xs text-[#5B728D] font-medium">
-                Manage daily care tasks & reminders — synced live with your connected senior
+              <p className="text-xs text-[#047857] font-semibold">
+                Add, select all, or delete care tasks — synced live with your connected senior
               </p>
             </div>
           </div>
@@ -516,7 +532,7 @@ export function CaregiverDashboard({
             })}
           </div>
         )}
-      </div>
+      </motion.div>
 
       {/* CATEGORY FILTER TABS (Organizes all sections cleanly without hiding features) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
@@ -619,53 +635,67 @@ export function CaregiverDashboard({
           </div>
         )}
 
-        {/* Section 25: 4 Live Metric Cards */}
+        {/* Section 25: 4 Distinct Pastel Metric Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-2 border-t border-border">
-          <div className="rounded-2xl border-2 border-primary/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
+          <motion.div
+            whileHover={{ y: -2 }}
+            className="rounded-2xl border-2 border-[#DDD6FE] bg-gradient-to-br from-[#F5F3FF] to-white p-4 space-y-1.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between text-xs font-black text-[#6D28D9]">
               <span>Activity</span>
-              <span className="text-base sm:text-lg">🧠</span>
+              <Brain className="h-4 w-4" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-primary">
+            <div className="text-2xl sm:text-3xl font-black text-[#4C1D95] font-display">
               {cognitiveDisplay}
             </div>
-            <div className="text-[11px] text-muted-foreground font-semibold">
+            <div className="text-[11px] text-[#6D28D9]/80 font-bold">
               {store.gameSessions.length > 0 ? `${store.gameSessions.length} session(s)` : "No sessions yet"}
             </div>
-          </div>
+          </motion.div>
 
-          <div className="rounded-2xl border-2 border-emerald-500/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
+          <motion.div
+            whileHover={{ y: -2 }}
+            className="rounded-2xl border-2 border-[#A7F3D0] bg-gradient-to-br from-[#ECFDF5] to-white p-4 space-y-1.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between text-xs font-black text-[#047857]">
               <span>Medicine</span>
-              <span className="text-base sm:text-lg">💊</span>
+              <Pill className="h-4 w-4" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
+            <div className="text-2xl sm:text-3xl font-black text-[#064E3B] font-display">
               {takenMedsTodayCount} / {totalMedsCount}
             </div>
-            <div className="text-[11px] text-muted-foreground font-semibold">Doses confirmed</div>
-          </div>
+            <div className="text-[11px] text-[#047857]/80 font-bold">Doses confirmed</div>
+          </motion.div>
 
-          <div className="rounded-2xl border-2 border-sky-500/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
+          <motion.div
+            whileHover={{ y: -2 }}
+            className="rounded-2xl border-2 border-[#A5F3FC] bg-gradient-to-br from-[#ECFEFF] to-white p-4 space-y-1.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between text-xs font-black text-[#0E7490]">
               <span>Hydration</span>
-              <span className="text-base sm:text-lg">💧</span>
+              <Droplets className="h-4 w-4" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-sky-600 dark:text-sky-400">
+            <div className="text-2xl sm:text-3xl font-black text-[#164E63] font-display">
               {store.hydrationGlasses} / {store.hydrationTarget}
             </div>
-            <div className="text-[11px] text-muted-foreground font-semibold">Glasses logged</div>
-          </div>
-
-          <div className="rounded-2xl border-2 border-rose-500/30 bg-card p-3.5 sm:p-4 space-y-1 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
-              <span>Alerts</span>
-              <span className="text-base sm:text-lg">🔔</span>
+            <div className="w-full h-1.5 rounded-full bg-[#CFFAFE] overflow-hidden">
+              <div className="h-full bg-[#06B6D4] rounded-full transition-all duration-300" style={{ width: `${hydrationPercent}%` }} />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-rose-600">
+          </motion.div>
+
+          <motion.div
+            whileHover={{ y: -2 }}
+            className="rounded-2xl border-2 border-[#FECDD3] bg-gradient-to-br from-[#FFF1F2] to-white p-4 space-y-1.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between text-xs font-black text-[#BE123C]">
+              <span>Alerts</span>
+              <Bell className="h-4 w-4" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-[#881337] font-display">
               {unresolvedAlertsCount}
             </div>
-            <div className="text-[11px] text-muted-foreground font-semibold">Pending review</div>
-          </div>
+            <div className="text-[11px] text-[#BE123C]/80 font-bold">Pending review</div>
+          </motion.div>
         </div>
 
         {/* Multi-Senior Switcher Bar */}
@@ -738,7 +768,10 @@ export function CaregiverDashboard({
       {/* SECTION: CAREGIVER MONTHLY SUMMARY & HEALTH MONITORING */}
       {(dashboardCategory === "all" || dashboardCategory === "health") && (
         <>
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-5 sm:p-7 shadow-xs space-y-4">
+      <motion.div
+        whileHover={{ y: -2 }}
+        className="rounded-[28px] border-2 border-[#C7D2FE] bg-gradient-to-br from-[#EEF2FF]/90 via-white to-[#F5F3FF]/70 p-6 sm:p-7 shadow-sm space-y-4"
+      >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
             <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] border border-[#C7D2FE] text-[#4338CA] flex items-center justify-center shrink-0">
@@ -784,10 +817,13 @@ export function CaregiverDashboard({
             <span>Event Timeline</span>
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* SECTION 1: ROAD & TRAVEL HELP */}
-      <div className="rounded-3xl border border-[#DCE6F2] bg-white p-5 sm:p-7 shadow-xs space-y-4">
+      <motion.div
+        whileHover={{ y: -2 }}
+        className="rounded-[28px] border-2 border-[#99F6E4] bg-gradient-to-br from-[#F0FDFA]/90 via-white to-[#ECFEFF]/70 p-6 sm:p-7 shadow-sm space-y-4"
+      >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
             <div className="w-12 h-12 rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] flex items-center justify-center shrink-0">
@@ -833,7 +869,7 @@ export function CaregiverDashboard({
             <span>Saved Safe Places</span>
           </div>
         </div>
-      </div>
+      </motion.div>
         </>
       )}
 
@@ -1126,40 +1162,40 @@ export function CaregiverDashboard({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
-                <TrendingUp className="h-3.5 w-3.5" /> Cognitive Engagement
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-1">
+            <div className="rounded-2xl border border-[#A7F3D0] bg-gradient-to-br from-[#ECFDF5]/70 to-white p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-black text-[#047857]">
+                <TrendingUp className="h-4 w-4" /> Cognitive Engagement
               </div>
-              <p className="text-sm font-semibold text-[#0F243E]">
+              <p className="text-sm font-serif italic text-[#0F243E] leading-relaxed">
                 {weeklySessions.length > 0
                   ? `${weeklySessions.length} activity session(s) completed in the last 7 days (${weeklyAvgAccuracy}% average accuracy).`
                   : "No cognitive activity sessions recorded yet. Invite your senior to try a gentle memory game."}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#1E6FD9]">
-                <Pill className="h-3.5 w-3.5" /> Medication Schedule
+            <div className="rounded-2xl border border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF]/70 to-white p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-black text-[#1D4ED8]">
+                <Pill className="h-4 w-4" /> Medication Schedule
               </div>
-              <p className="text-sm font-semibold text-[#0F243E]">
+              <p className="text-sm font-serif italic text-[#0F243E] leading-relaxed">
                 {totalMedsCount > 0
                   ? `${takenMedsTodayCount} of ${totalMedsCount} medicine(s) confirmed today${lowStockMeds.length > 0 ? ` • ${lowStockMeds.length} low-stock refill needed` : ""}.`
                   : "No medicines scheduled yet. Add prescriptions to track doses and wrapper photos."}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-sky-700">
-                <Droplets className="h-3.5 w-3.5" /> Hydration Progress
+            <div className="rounded-2xl border border-[#A5F3FC] bg-gradient-to-br from-[#ECFEFF]/70 to-white p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-black text-[#0E7490]">
+                <Droplets className="h-4 w-4" /> Hydration Progress
               </div>
-              <p className="text-sm font-semibold text-[#0F243E]">
+              <p className="text-sm font-serif italic text-[#0F243E] leading-relaxed">
                 {`${store.hydrationGlasses} of ${store.hydrationTarget} glasses logged today (${hydrationPercent}% of daily goal).`}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-4 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-700">
-                <Clock className="h-3.5 w-3.5" /> Daily Routine
+            <div className="rounded-2xl border border-[#FDE68A] bg-gradient-to-br from-[#FFFBEB]/70 to-white p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-black text-[#B45309]">
+                <Clock className="h-4 w-4" /> Daily Routine
               </div>
-              <p className="text-sm font-semibold text-[#0F243E]">
+              <p className="text-sm font-serif italic text-[#0F243E] leading-relaxed">
                 {store.routines.length > 0
                   ? `${routinesDone} of ${store.routines.length} daily routine tasks completed today.`
                   : "No daily routine items added yet. Set morning and evening routines to guide the day."}
