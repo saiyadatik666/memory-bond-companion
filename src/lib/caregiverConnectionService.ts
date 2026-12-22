@@ -109,11 +109,14 @@ export function extractAndNormalizeCaregiverCode(input: string): ExtractedCaregi
   const trimmed = input.trim();
 
   // 0. Support modern signed pairing token format (MBP1.base64)
-  if (trimmed.startsWith("MBP1.")) {
+  if (trimmed.startsWith("MBP1.") || trimmed.startsWith("mbp1.")) {
     try {
       const decoded = JSON.parse(atob(trimmed.slice(5)));
+      const cid = typeof decoded?.cid === "string" && decoded.cid.trim()
+        ? decoded.cid.trim().toUpperCase()
+        : trimmed;
       return {
-        code: trimmed,
+        code: cid,
         caregiverName: decoded.name,
         relationship: decoded.rel,
         phone: decoded.phone,
@@ -174,11 +177,11 @@ export function extractAndNormalizeCaregiverCode(input: string): ExtractedCaregi
  */
 export function validateCaregiverCodeFormat(code: string): boolean {
   if (!code) return false;
-  if (code.startsWith("MBP1.")) return true;
+  if (code.startsWith("MBP1.") || code.startsWith("mbp1.")) return true;
   const upper = code.trim().toUpperCase();
   if (upper === "MB-CAREGIVER-2026" || upper === "MEMORY_BOND_TEST_QR_123") return true;
-  // MB-CG- followed by 4 to 12 alphanumeric characters
-  return /^MB-CG-[A-Z0-9]{4,12}$/.test(upper);
+  // MB-CG- followed by 4 to 12 alphanumeric characters, or legacy MB-XXXXXX (5-12 chars)
+  return /^MB-CG-[A-Z0-9]{4,12}$/.test(upper) || /^MB-[A-Z0-9]{5,12}$/.test(upper);
 }
 
 
@@ -236,6 +239,33 @@ export function resolveCaregiverProfile(
           name: active.fullName,
           relationship: active.relationship || hintRelationship || "Family Caregiver",
           phone: active.phone || "+91 98765 43210",
+        };
+      }
+    }
+  } catch {}
+
+  // Check shared pairing channel or local caregiver accounts for real registered caregiver name
+  try {
+    const channelRaw = localStorage.getItem(`mb_pair_channel_${upper}`);
+    if (channelRaw) {
+      const ch = JSON.parse(channelRaw);
+      if (ch?.caregiverName) {
+        return {
+          name: ch.caregiverName,
+          relationship: hintRelationship || "Family Caregiver",
+          phone: "+91 98765 43210",
+        };
+      }
+    }
+    const localAccRaw = localStorage.getItem("mb_local_caregiver_accounts_v1");
+    if (localAccRaw) {
+      const accounts = JSON.parse(localAccRaw) as Record<string, { caregiverCode?: string; fullName?: string }>;
+      const match = Object.values(accounts).find((a) => a?.caregiverCode?.toUpperCase() === upper);
+      if (match?.fullName) {
+        return {
+          name: match.fullName,
+          relationship: hintRelationship || "Family Caregiver",
+          phone: "+91 98765 43210",
         };
       }
     }

@@ -220,7 +220,7 @@ export function generateCaregiverCodeFromId(seed: string): string {
     hash |= 0;
   }
   const suffix = Math.abs(hash).toString(36).toUpperCase().padStart(6, "0").slice(0, 6);
-  return `MB-${suffix}`;
+  return `MB-CG-${suffix}`;
 }
 
 export async function hashPassword(password: string, salt: string): Promise<string> {

@@ -496,7 +496,9 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   // SENIOR ACCOUNT LINKING VIA CODE / QR
   const handleVerifyAndLinkSenior = async (codeToVerify: string) => {
     if (isLinking) return;
-    const cleanCode = codeToVerify.trim().toUpperCase();
+    const rawInput = codeToVerify.trim();
+    const isSignedQrToken = rawInput.startsWith("MBP1.") || rawInput.startsWith("mbp1.");
+    const cleanCode = isSignedQrToken ? rawInput : rawInput.toUpperCase();
     setLinkingError(null);
     setLinkingSuccess(null);
     setIsLinking(true);
@@ -515,10 +517,11 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
         return;
       }
 
+      const resolvedCode = result.code || cleanCode;
       const displayName = result.caregiverName || "Caregiver";
       const successMsg = result.alreadyConnected
-        ? `Already linked to Caregiver (${result.code})! Opening Senior Companion...`
-        : `Successfully linked to Caregiver ${displayName} (${result.code})! Opening Senior Companion...`;
+        ? `Already linked to Caregiver (${resolvedCode})! Opening Senior Companion...`
+        : `Successfully linked to Caregiver ${displayName} (${resolvedCode})! Opening Senior Companion...`;
 
       setLinkingSuccess(successMsg);
 
@@ -526,7 +529,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
         userId: `senior_linked_${Date.now()}`,
         role: "senior",
         fullName: seniorName.trim() || store.profile.full_name || "Meena Patel",
-        caregiverCode: cleanCode,
+        caregiverCode: resolvedCode,
         interests: seniorInterests,
       });
       localStorage.setItem("mb_welcome_completed", "true");

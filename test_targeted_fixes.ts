@@ -1028,6 +1028,26 @@ async function run() {
     }
   });
 
+  const connSvc = await import("./src/lib/caregiverConnectionService");
+
+  await test("QR MBP1 token & generated caregiver ucode extract and validate cleanly", () => {
+    const generated = auth.generateCaregiverCodeFromId("cg_local_test_user");
+    assert.ok(generated.startsWith("MB-CG-"), `Expected MB-CG- prefix, got ${generated}`);
+    assert.equal(connSvc.validateCaregiverCodeFormat(generated), true);
+    assert.equal(connSvc.validateCaregiverCodeFormat("MB-1A2B3C"), true);
+
+    const payload = {
+      cid: generated,
+      name: "Atik Caregiver",
+      rel: "Son",
+      exp: Date.now() + 600_000,
+    };
+    const token = `MBP1.${btoa(JSON.stringify(payload))}`;
+    const extracted = connSvc.extractAndNormalizeCaregiverCode(token);
+    assert.equal(extracted.code, generated);
+    assert.equal(extracted.caregiverName, "Atik Caregiver");
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }
