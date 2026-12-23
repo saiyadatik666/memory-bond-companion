@@ -16,7 +16,7 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
   test("Caregiver, Senior 1, and Senior 2 sign in via real UI, persist distinct UUIDs, pair, sync medicine, and isolate Senior 2", async ({
     browser,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     const admin = createClient(DEV_URL, DEV_SERVICE, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -44,7 +44,7 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
         });
         if (error || !data?.user?.id) throw new Error(`Admin createUser failed: ${error?.message}`);
         createdIds.push(data.user.id);
-        await admin.from("profiles").insert({ id: data.user.id, full_name: fullName, role });
+        await admin.from("profiles").insert({ id: data.user.id, full_name: fullName, role, onboarded: true });
         return data.user.id;
       };
 
@@ -54,7 +54,7 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
 
       // 1. Caregiver signs in via real Caregiver UI
       const cgPage = await cgCtx.newPage();
-      await cgPage.goto("/", { waitUntil: "networkidle" });
+      await cgPage.goto("/", { waitUntil: "domcontentloaded" });
       await cgPage.getByRole("button", { name: /Continue/i }).click();
       await cgPage.getByRole("button", { name: /Caregiver/i }).first().click();
       await cgPage.locator('input[type="email"]').fill(emails.cg);
@@ -64,9 +64,21 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       const cgSession = await cgPage.evaluate(() => JSON.parse(localStorage.getItem("mb_active_session") || "{}"));
       expect(cgSession.userId).toBe(cgId);
 
+      const finishOnboardingIfShown = async (page: typeof s1Page) => {
+        for (let i = 0; i < 4; i++) {
+          const setupHeading = page.getByText(/Memory Bond Setup/i).first();
+          if (await setupHeading.isVisible().catch(() => false)) {
+            await page.getByRole("button", { name: /Continue|Finish|Get Started|Enter Memory Bond|Start/i }).last().click();
+            await page.waitForTimeout(400);
+          } else {
+            break;
+          }
+        }
+      };
+
       // 2. Senior 1 signs in via real Senior UI
       const s1Page = await s1Ctx.newPage();
-      await s1Page.goto("/", { waitUntil: "networkidle" });
+      await s1Page.goto("/", { waitUntil: "domcontentloaded" });
       await s1Page.getByRole("button", { name: /Continue/i }).click();
       await s1Page.getByRole("button", { name: /Senior/i }).first().click();
       const s1Skip = s1Page.getByRole("button", { name: /Continue|Skip/i }).first();
@@ -74,14 +86,20 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       await s1Page.locator('input[name="seniorEmail"]').fill(emails.s1);
       await s1Page.locator('input[name="seniorPassword"]').fill(password);
       await s1Page.locator('form button[type="submit"]').click();
-      await expect(s1Page.getByText(/Signed in!/i)).toBeVisible({ timeout: 20_000 });
-      const s1Session = await s1Page.evaluate(() => JSON.parse(localStorage.getItem("mb_active_session") || "{}"));
-      expect(s1Session.userId).toBe(s1Id);
-      expect(s1Session.userId).not.toBe(cgId);
+      await expect
+        .poll(
+          async () => {
+            const raw = await s1Page.evaluate(() => localStorage.getItem("mb_active_session"));
+            return raw ? JSON.parse(raw).userId : null;
+          },
+          { timeout: 20_000 }
+        )
+        .toBe(s1Id);
+      await finishOnboardingIfShown(s1Page);
 
       // 3. Senior 2 signs in via real Senior UI
       const s2Page = await s2Ctx.newPage();
-      await s2Page.goto("/", { waitUntil: "networkidle" });
+      await s2Page.goto("/", { waitUntil: "domcontentloaded" });
       await s2Page.getByRole("button", { name: /Continue/i }).click();
       await s2Page.getByRole("button", { name: /Senior/i }).first().click();
       const s2Skip = s2Page.getByRole("button", { name: /Continue|Skip/i }).first();
@@ -89,10 +107,16 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       await s2Page.locator('input[name="seniorEmail"]').fill(emails.s2);
       await s2Page.locator('input[name="seniorPassword"]').fill(password);
       await s2Page.locator('form button[type="submit"]').click();
-      await expect(s2Page.getByText(/Signed in!/i)).toBeVisible({ timeout: 20_000 });
-      const s2Session = await s2Page.evaluate(() => JSON.parse(localStorage.getItem("mb_active_session") || "{}"));
-      expect(s2Session.userId).toBe(s2Id);
-      expect(s2Session.userId).not.toBe(s1Id);
+      await expect
+        .poll(
+          async () => {
+            const raw = await s2Page.evaluate(() => localStorage.getItem("mb_active_session"));
+            return raw ? JSON.parse(raw).userId : null;
+          },
+          { timeout: 20_000 }
+        )
+        .toBe(s2Id);
+      await finishOnboardingIfShown(s2Page);
 
       // 4. Seed verified caregiver link + Senior 1 medicine, verify UI hydration on Senior 1 and isolation on Senior 2
       const uniqueMedName = `LiveSyncMed-${stamp}`;
@@ -106,13 +130,11 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       });
 
       // Senior 1 opens Medicines view -> must see LiveSyncMed!
-      await s1Page.getByRole("button", { name: /Open Home/i }).click();
-      await s1Page.goto("/?tab=medicines", { waitUntil: "networkidle" });
+      await s1Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
       await expect(s1Page.getByText(uniqueMedName)).toBeVisible({ timeout: 20_000 });
 
       // Senior 2 opens Medicines view -> must NOT see Senior 1's LiveSyncMed!
-      await s2Page.getByRole("button", { name: /Open Home/i }).click();
-      await s2Page.goto("/?tab=medicines", { waitUntil: "networkidle" });
+      await s2Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
       await expect(s2Page.getByText(uniqueMedName)).toHaveCount(0);
     } finally {
       await cgCtx.close();

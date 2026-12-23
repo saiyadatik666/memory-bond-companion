@@ -157,7 +157,12 @@ export function MemoryBondApp() {
             try {
               const syncedProfile = await syncUserProfile(user, role);
               const fullName = syncedProfile.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Caregiver";
-              storeRef.current.updateProfile({ full_name: fullName, role: syncedProfile.role || role });
+              storeRef.current.updateProfile({
+                id: user.id,
+                full_name: fullName,
+                role: syncedProfile.role || role,
+                onboarded: Boolean(syncedProfile.onboarded),
+              });
               storeRef.current.setRole(syncedProfile.role || role);
               saveActiveSession({
                 userId: user.id,

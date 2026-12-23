@@ -298,10 +298,10 @@ export function SeniorOnboarding({
               <Button
                 size="lg"
                 onClick={handleFinish}
-                className="flex-1 h-12 rounded-2xl font-black text-base bg-primary hover:bg-primary/90 text-white shadow-md gap-2 cursor-pointer"
+                className="flex-1 min-w-0 h-12 px-3 rounded-2xl font-black text-sm sm:text-base bg-primary hover:bg-primary/90 text-white shadow-md gap-1.5 cursor-pointer"
               >
-                <span>Enter Memory Bond</span>
-                <CheckCircle2 className="h-5 w-5" />
+                <span className="truncate">Enter Memory Bond</span>
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
               </Button>
             </div>
           </div>
