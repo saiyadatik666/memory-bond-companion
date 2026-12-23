@@ -1216,85 +1216,85 @@ export function CaregiverDashboard({
             <span className="text-xs text-primary font-bold">{t("availableActions") || "10 Quick Actions"}</span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs font-bold">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs font-black">
             {store.profile.phone ? (
               <a
                 href={`tel:${store.profile.phone}`}
-                className="p-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center gap-1.5 transition-all text-center"
+                className="p-3 rounded-2xl border-2 border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF] to-white text-[#1D4ED8] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all text-center"
               >
-                <PhoneCall className="h-3.5 w-3.5 shrink-0" /> {t("actionCallSenior") || "1. Call Senior"}
+                <PhoneCall className="h-4 w-4 shrink-0" /> {t("actionCallSenior") || "1. Call Senior"}
               </a>
             ) : (
               <button
                 type="button"
                 onClick={() => onNavigate("family")}
-                className="p-2.5 rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center gap-1.5 transition-all text-center cursor-pointer"
+                className="p-3 rounded-2xl border-2 border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF] to-white text-[#1D4ED8] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all text-center cursor-pointer"
               >
-                <PhoneCall className="h-3.5 w-3.5 shrink-0" /> {t("actionCallSenior") || "1. Call / Contacts"}
+                <PhoneCall className="h-4 w-4 shrink-0" /> {t("actionCallSenior") || "1. Call / Contacts"}
               </button>
             )}
             <button
               type="button"
               onClick={() => onNavigate("reminders")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#DDD6FE] bg-gradient-to-br from-[#F5F3FF] to-white text-[#6D28D9] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Send className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionSendReminder") || "2. Reminders"}
+              <Send className="h-4 w-4 shrink-0" /> {t("actionSendReminder") || "2. Reminders"}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("yoga")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#A7F3D0] bg-gradient-to-br from-[#ECFDF5] to-white text-[#047857] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Activity className="h-3.5 w-3.5 text-emerald-600 shrink-0" /> 3. Yoga & Exercise
+              <Activity className="h-4 w-4 shrink-0" /> 3. Yoga & Exercise
             </button>
             <button
               type="button"
               onClick={() => onNavigate("routine")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#FDE68A] bg-gradient-to-br from-[#FFFBEB] to-white text-[#B45309] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Calendar className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionEditRoutine") || "4. Edit Routine"}
+              <Calendar className="h-4 w-4 shrink-0" /> {t("actionEditRoutine") || "4. Edit Routine"}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("appointments")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#A5F3FC] bg-gradient-to-br from-[#ECFEFF] to-white text-[#0E7490] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Calendar className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionAddAppointment") || "5. Appointments"}
+              <Calendar className="h-4 w-4 shrink-0" /> {t("actionAddAppointment") || "5. Appointments"}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("medicines")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#99F6E4] bg-gradient-to-br from-[#F0FDFA] to-white text-[#0F766E] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Pill className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionMedicineSchedule") || "6. Medicines"}
+              <Pill className="h-4 w-4 shrink-0" /> {t("actionMedicineSchedule") || "6. Medicines"}
             </button>
             <button
               type="button"
               onClick={() => setIsMonthlySummaryOpen(true)}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#C7D2FE] bg-gradient-to-br from-[#EEF2FF] to-white text-[#4338CA] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <History className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionActivityHistory") || "7. Activity History"}
+              <History className="h-4 w-4 shrink-0" /> {t("actionActivityHistory") || "7. Activity History"}
             </button>
             <button
               type="button"
               onClick={() => setIsReportOpen(true)}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#FED7AA] bg-gradient-to-br from-[#FFF7ED] to-white text-[#C2410C] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Gamepad2 className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionGamePerformance") || "8. Weekly Report"}
+              <Gamepad2 className="h-4 w-4 shrink-0" /> {t("actionGamePerformance") || "8. Weekly Report"}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("family")}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#FBCFE8] bg-gradient-to-br from-[#FDF2F8] to-white text-[#BE185D] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Heart className="h-3.5 w-3.5 text-rose-500 shrink-0" /> {t("actionFamilyMemories") || "9. Family Care"}
+              <Heart className="h-4 w-4 shrink-0" /> {t("actionFamilyMemories") || "9. Family Care"}
             </button>
             <button
               type="button"
               onClick={() => setIsAlertConfigOpen(true)}
-              className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary flex items-center justify-center gap-1.5 transition-all text-foreground cursor-pointer"
+              className="p-3 rounded-2xl border-2 border-[#FECDD3] bg-gradient-to-br from-[#FFF1F2] to-white text-[#BE123C] hover:shadow-sm hover:-translate-y-0.5 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Bell className="h-3.5 w-3.5 text-primary shrink-0" /> {t("actionReviewAlerts") || "10. Alert Rules"}
+              <Bell className="h-4 w-4 shrink-0" /> {t("actionReviewAlerts") || "10. Alert Rules"}
             </button>
           </div>
         </div>
@@ -1343,15 +1343,15 @@ export function CaregiverDashboard({
           </div>
 
           {/* 3. Cognitive Status */}
-          <div className="rounded-2xl border-2 border-border bg-card p-4 space-y-1.5">
+          <div className="rounded-2xl border-2 border-[#DDD6FE] bg-gradient-to-br from-[#F5F3FF] to-white p-4 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-muted-foreground">{t("cognitiveScore") || "Cognitive"}</span>
-              <Gamepad2 className="h-4 w-4 text-indigo-600" />
+              <span className="text-xs font-bold text-[#6D28D9]">{t("cognitiveScore") || "Cognitive"}</span>
+              <Gamepad2 className="h-4 w-4 text-[#6D28D9]" />
             </div>
-            <div className={`text-lg font-black ${cognitiveDone ? "text-success" : "text-primary"}`}>
+            <div className={`text-lg font-black font-display ${cognitiveDone ? "text-emerald-700" : "text-[#4C1D95]"}`}>
               {cognitiveDone ? `✓ ${t("done") || "Completed"}` : `✓ ${t("active") || "Active"}`}
             </div>
-            <p className="text-[11px] text-muted-foreground truncate">
+            <p className="text-[11px] text-[#6D28D9]/80 font-semibold truncate">
               CES: {store.cognitiveScore.overall} / 100
             </p>
           </div>

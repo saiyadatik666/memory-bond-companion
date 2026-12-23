@@ -147,12 +147,12 @@ export function CaregiverExtrasSection({
     <div className="space-y-5">
       {/* Row 1: Routine Drift + 1-Click Doctor Visit Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-3xl border-2 border-[#E2EAF5] bg-white p-5 sm:p-6 shadow-xs space-y-3">
+        <div className="rounded-[28px] border-2 border-[#BAE6FD] bg-gradient-to-br from-[#F0F9FF] via-white to-[#EEF2FF]/60 p-5 sm:p-6 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-lg font-black text-[#0F243E] flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-[#1E6FD9]" /> Gentle Routine Trend Check
+            <h3 className="text-lg font-black text-[#0F243E] font-display flex items-center gap-2">
+              <TrendingUp className="h-5 w-5 text-[#0284C7]" /> Gentle Routine Trend Check
             </h3>
-            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F4F8FD] text-[#5B728D]">
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#BAE6FD] text-[#0369A1]">
               Non-diagnostic
             </span>
           </div>
@@ -187,11 +187,11 @@ export function CaregiverExtrasSection({
         {/* Send Family Voice Postcard */}
         <form
           onSubmit={handleSendPostcard}
-          className="rounded-3xl border-2 border-[#E2EAF5] bg-white p-5 sm:p-6 shadow-xs space-y-3"
+          className="rounded-[28px] border-2 border-[#FDE68A] bg-gradient-to-br from-[#FFFBEB] via-white to-[#FFF1F2]/60 p-5 sm:p-6 shadow-xs space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-lg font-black text-[#0F243E] flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-[#B45309]" /> Send Family Voice Postcard
+            <h3 className="text-lg font-black text-[#78350F] font-display flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-[#D97706]" /> Send Family Voice Postcard
             </h3>
             {postcardSent && (
               <span className="text-xs font-black text-[#15803D] bg-[#DCFCE7] px-2.5 py-0.5 rounded-full">
@@ -260,9 +260,9 @@ export function CaregiverExtrasSection({
       </div>
 
       {/* Row 2: Multi-Caregiver Shift Handover Notes */}
-      <div className="rounded-3xl border-2 border-[#E2EAF5] bg-white p-5 sm:p-6 shadow-xs space-y-3">
-        <h3 className="text-lg font-black text-[#0F243E] flex items-center gap-2">
-          <ClipboardList className="h-5 w-5 text-[#1E6FD9]" /> Multi-Caregiver Shift Handover Log
+      <div className="rounded-[28px] border-2 border-[#DDD6FE] bg-gradient-to-br from-[#F5F3FF]/80 via-white to-[#EEF2FF]/50 p-5 sm:p-6 shadow-xs space-y-3">
+        <h3 className="text-lg font-black text-[#4C1D95] font-display flex items-center gap-2">
+          <ClipboardList className="h-5 w-5 text-[#6D28D9]" /> Multi-Caregiver Shift Handover Log
         </h3>
         <form onSubmit={handleAddHandover} className="flex flex-col sm:flex-row gap-2">
           <Input
