@@ -67,6 +67,15 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Real Senior Supabase Auth state (creates genuine persistent UUID — never timestamp IDs)
+  const [seniorAuthMode, setSeniorAuthMode] = useState<"signin" | "signup">("signin");
+  const [seniorEmail, setSeniorEmail] = useState("");
+  const [seniorPassword, setSeniorPassword] = useState("");
+  const [seniorCloudLoading, setSeniorCloudLoading] = useState(false);
+  const [seniorCloudError, setSeniorCloudError] = useState<string | null>(null);
+  const [seniorCloudSuccess, setSeniorCloudSuccess] = useState<string | null>(null);
+  const [verifiedSeniorUuid, setVerifiedSeniorUuid] = useState<string | null>(null);
+
 
   // Check for OAuth redirect errors upon returning from Google / Facebook
   useEffect(() => {
@@ -493,12 +502,99 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     }, 500);
   };
 
+  // REAL SENIOR SUPABASE AUTH (Sign In / Create Account — genuine persistent UUID)
+  const handleSeniorCloudAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSeniorCloudError(null);
+    setSeniorCloudSuccess(null);
+    const mail = seniorEmail.trim().toLowerCase();
+    if (!mail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+      setSeniorCloudError("Please enter a valid email address.");
+      return;
+    }
+    if (!seniorPassword || seniorPassword.length < 6) {
+      setSeniorCloudError("Password must be at least 6 characters.");
+      return;
+    }
+    setSeniorCloudLoading(true);
+    try {
+      const displayName = seniorName.trim() || mail.split("@")[0] || "Senior";
+      if (seniorAuthMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email: mail,
+          password: seniorPassword,
+          options: {
+            data: { full_name: displayName, role: "senior" },
+          },
+        });
+        if (error) {
+          setSeniorCloudError(error.message);
+          return;
+        }
+        if (data?.user?.id && data?.session) {
+          setVerifiedSeniorUuid(data.user.id);
+          await syncUserProfile(data.user, "senior").catch(() => {});
+          saveActiveSession({
+            userId: data.user.id,
+            role: "senior",
+            email: data.user.email,
+            fullName: displayName,
+            interests: seniorInterests,
+          });
+          localStorage.setItem("mb_welcome_completed", "true");
+          store.updateProfile({ id: data.user.id, full_name: displayName, role: "senior", onboarded: true, interests: seniorInterests });
+          store.setRole("senior");
+          store.reloadUserData?.();
+          setSeniorCloudSuccess("Account created! You can now pair with a caregiver or continue below.");
+        } else {
+          setSeniorCloudSuccess("Account created! Please verify your email, then sign in.");
+          setSeniorAuthMode("signin");
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: mail,
+          password: seniorPassword,
+        });
+        if (error) {
+          setSeniorCloudError(error.message);
+          return;
+        }
+        const user = data?.user;
+        if (!user?.id) {
+          setSeniorCloudError("Sign in did not return a valid user account.");
+          return;
+        }
+        const finalName = (user.user_metadata?.full_name as string) || displayName;
+        setVerifiedSeniorUuid(user.id);
+        setSeniorName(finalName);
+        await syncUserProfile(user, "senior").catch(() => {});
+        saveActiveSession({
+          userId: user.id,
+          role: "senior",
+          email: user.email,
+          fullName: finalName,
+          interests: seniorInterests,
+        });
+        localStorage.setItem("mb_welcome_completed", "true");
+        store.updateProfile({ id: user.id, full_name: finalName, role: "senior", onboarded: true, interests: seniorInterests });
+        store.setRole("senior");
+        store.reloadUserData?.();
+        setSeniorCloudSuccess("Signed in! You can link with a caregiver code or continue directly.");
+      }
+    } catch (err: unknown) {
+      setSeniorCloudError(err instanceof Error ? err.message : "Could not complete Senior authentication.");
+    } finally {
+      setSeniorCloudLoading(false);
+    }
+  };
+
   // SENIOR ACCOUNT LINKING VIA CODE / QR
   const handleVerifyAndLinkSenior = async (codeToVerify: string) => {
     if (isLinking) return;
     const rawInput = codeToVerify.trim();
     const isSignedQrToken = rawInput.startsWith("MBP1.") || rawInput.startsWith("mbp1.");
     const cleanCode = isSignedQrToken ? rawInput : rawInput.toUpperCase();
+    const isDemoCode = cleanCode === "MB-CG-781042" || cleanCode === "MB-CAREGIVER-2026";
     setLinkingError(null);
     setLinkingSuccess(null);
     setIsLinking(true);
@@ -506,7 +602,8 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
     try {
       const result = await connectSeniorToCaregiver({
         code: cleanCode,
-        seniorName: seniorName.trim() || store.profile.full_name || "Meena Patel",
+        seniorId: verifiedSeniorUuid || (isDemoCode ? "senior_demo" : undefined),
+        seniorName: seniorName.trim() || store.profile.full_name || "Senior",
         store,
         currentLanguage: lang,
         timeoutMs: 8000,
@@ -519,23 +616,27 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
 
       const resolvedCode = result.code || cleanCode;
       const displayName = result.caregiverName || "Caregiver";
-      const successMsg = result.alreadyConnected
-        ? `Already linked to Caregiver (${resolvedCode})! Opening Senior Companion...`
-        : `Successfully linked to Caregiver ${displayName} (${resolvedCode})! Opening Senior Companion...`;
+      const successMsg = result.databasePersisted
+        ? `Verified cloud link with Caregiver ${displayName} (${resolvedCode})!`
+        : result.alreadyConnected
+          ? `Already linked to Caregiver (${resolvedCode})!`
+          : `Demo link with Caregiver ${displayName} (${resolvedCode})!`;
 
       setLinkingSuccess(successMsg);
 
+      const resolvedSeniorId = verifiedSeniorUuid || "senior_demo";
       saveActiveSession({
-        userId: `senior_linked_${Date.now()}`,
+        userId: resolvedSeniorId,
         role: "senior",
-        fullName: seniorName.trim() || store.profile.full_name || "Meena Patel",
+        fullName: seniorName.trim() || store.profile.full_name || "Senior",
         caregiverCode: resolvedCode,
         interests: seniorInterests,
       });
       localStorage.setItem("mb_welcome_completed", "true");
 
       store.updateProfile({
-        full_name: seniorName.trim() || store.profile.full_name || "Meena Patel",
+        id: resolvedSeniorId,
+        full_name: seniorName.trim() || store.profile.full_name || "Senior",
         role: "senior",
         onboarded: true,
         interests: seniorInterests,
@@ -545,7 +646,7 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
 
       setTimeout(() => {
         onAuthenticated("senior");
-      }, 750);
+      }, 600);
     } catch (err: any) {
       console.error("Connection error:", err);
       setLinkingError(err?.message || "An unexpected error occurred during connection.");
@@ -820,6 +921,79 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
               />
             </div>
           </div>
+
+          {/* Real Senior Supabase Auth (Email & Password — persistent UUID) */}
+          <form onSubmit={handleSeniorCloudAuth} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                {seniorAuthMode === "signup" ? "Create Senior Account" : "Senior Sign In"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSeniorAuthMode((m) => (m === "signin" ? "signup" : "signin"));
+                  setSeniorCloudError(null);
+                  setSeniorCloudSuccess(null);
+                }}
+                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+              >
+                {seniorAuthMode === "signup" ? "Have account? Sign in" : "New? Create account"}
+              </button>
+            </div>
+            <Input
+              type="email"
+              name="seniorEmail"
+              autoComplete="email"
+              value={seniorEmail}
+              onChange={(e) => setSeniorEmail(e.target.value)}
+              placeholder="senior@example.com"
+              className="h-11 rounded-xl bg-white text-sm"
+            />
+            <Input
+              type="password"
+              name="seniorPassword"
+              autoComplete={seniorAuthMode === "signup" ? "new-password" : "current-password"}
+              value={seniorPassword}
+              onChange={(e) => setSeniorPassword(e.target.value)}
+              placeholder="Password (min 6 chars)"
+              className="h-11 rounded-xl bg-white text-sm"
+            />
+            {seniorCloudError && (
+              <div role="alert" className="text-xs font-semibold text-destructive">
+                {seniorCloudError}
+              </div>
+            )}
+            {seniorCloudSuccess && (
+              <div role="status" className="text-xs font-semibold text-emerald-700">
+                {seniorCloudSuccess}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button
+                type="submit"
+                disabled={seniorCloudLoading}
+                className="flex-1 h-11 rounded-xl font-bold text-xs cursor-pointer"
+              >
+                {seniorCloudLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : seniorAuthMode === "signup" ? (
+                  "Create Account"
+                ) : (
+                  "Sign In"
+                )}
+              </Button>
+              {verifiedSeniorUuid && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onAuthenticated("senior")}
+                  className="h-11 rounded-xl font-bold text-xs cursor-pointer"
+                >
+                  Open Home
+                </Button>
+              )}
+            </div>
+          </form>
 
           {/* Pairing Options */}
           <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-100 space-y-3.5">

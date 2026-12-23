@@ -144,4 +144,44 @@ test.describe("Memory Bond — Independent-Context E2E Verification", () => {
       await ctx.close();
     }
   });
+
+  test("5. Three independent browser contexts (Caregiver, Senior 1, Senior 2) isolate storage & expose real Senior Auth form", async ({
+    browser,
+  }) => {
+    const cgCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const s1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const s2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+
+    try {
+      const cgPage = await cgCtx.newPage();
+      await cgPage.goto("/", { waitUntil: "networkidle" });
+      await cgPage.getByRole("button", { name: /Continue/i }).click();
+      await cgPage.getByRole("button", { name: /Caregiver/i }).first().click();
+      await cgPage.getByRole("button", { name: /demo/i }).first().click();
+      await expect(cgPage.getByRole("heading", { name: /Care overview/i })).toBeVisible({ timeout: 15_000 });
+
+      // Senior 1 context navigates to real Senior Sign In / Create Account screen
+      const s1Page = await s1Ctx.newPage();
+      await s1Page.goto("/", { waitUntil: "networkidle" });
+      await s1Page.getByRole("button", { name: /Continue/i }).click();
+      await s1Page.getByRole("button", { name: /Senior/i }).first().click();
+      // Skip/continue interests screen if present
+      const continueBtn = s1Page.getByRole("button", { name: /Continue|Skip/i }).first();
+      if (await continueBtn.isVisible().catch(() => false)) {
+        await continueBtn.click();
+      }
+      await expect(s1Page.locator('input[name="seniorEmail"]')).toBeVisible({ timeout: 10_000 });
+      await expect(s1Page.locator('input[name="seniorPassword"]')).toBeVisible();
+
+      // Senior 2 context is completely isolated from Caregiver and Senior 1
+      const s2Page = await s2Ctx.newPage();
+      await s2Page.goto("/", { waitUntil: "networkidle" });
+      const s2Session = await s2Page.evaluate(() => localStorage.getItem("mb_active_session"));
+      expect(s2Session, "Senior 2 context must NOT inherit Caregiver or Senior 1 session").toBeNull();
+    } finally {
+      await cgCtx.close();
+      await s1Ctx.close();
+      await s2Ctx.close();
+    }
+  });
 });
