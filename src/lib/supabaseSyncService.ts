@@ -346,7 +346,7 @@ export async function syncCareRecordToCloud(
   operation: "insert" | "update" | "delete",
   record: Record<string, unknown>,
   authorizedSeniorId?: string
-): Promise<{ ok: boolean; affectedRows?: number; error?: string }> {
+): Promise<{ ok: boolean; affectedRows?: number; insertedId?: string; error?: string }> {
   try {
     const userId = await getVerifiedSupabaseUserId();
     if (!userId) {
@@ -405,7 +405,8 @@ export async function syncCareRecordToCloud(
     if (error) return { ok: false, error: error.message };
     const count = Array.isArray(data) ? data.length : 0;
     if (count === 0) return { ok: false, affectedRows: 0, error: "Insert returned zero confirmed rows." };
-    return { ok: true, affectedRows: count };
+    const insertedId = (data[0] as { id?: string } | undefined)?.id;
+    return { ok: true, affectedRows: count, insertedId };
   } catch (err: unknown) {
     return { ok: false, error: err instanceof Error ? err.message : "Cloud write failed." };
   }

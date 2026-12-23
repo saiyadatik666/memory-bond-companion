@@ -2291,6 +2291,51 @@ export function useMemoryBondStore() {
     setNotifications((n) => [notif, ...n]);
   }, []);
 
+  // Hydrate ALL React state slices from a verified Supabase snapshot (maps user_id -> senior_id)
+  const applyCloudSnapshot = useCallback(
+    (data: Record<string, unknown[]>) => {
+      const mapSeniorId = (row: Record<string, unknown>) => ({
+        ...row,
+        senior_id: typeof row["user_id"] === "string" ? row["user_id"] : row["senior_id"],
+      });
+
+      if (Array.isArray(data["medicines"])) {
+        setMedicines(data["medicines"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as Medicine));
+      }
+      if (Array.isArray(data["medicine_logs"])) {
+        setMedicineLogs(data["medicine_logs"] as unknown as MedicineLog[]);
+      }
+      if (Array.isArray(data["reminders"])) {
+        setReminders(data["reminders"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as Reminder));
+      }
+      if (Array.isArray(data["appointments"])) {
+        setAppointments(data["appointments"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as Appointment));
+      }
+      if (Array.isArray(data["daily_routines"])) {
+        setRoutines(data["daily_routines"] as unknown as DailyRoutine[]);
+      }
+      if (Array.isArray(data["emergency_contacts"])) {
+        setContacts(data["emergency_contacts"] as unknown as EmergencyContact[]);
+      }
+      if (Array.isArray(data["notifications"])) {
+        setNotifications(data["notifications"] as unknown as AppNotification[]);
+      }
+      if (Array.isArray(data["game_sessions"])) {
+        setGameSessions(data["game_sessions"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as GameSession));
+      }
+      if (Array.isArray(data["memory_cues"])) {
+        setMemoryCues(data["memory_cues"] as unknown as MemoryCue[]);
+      }
+      if (Array.isArray(data["memory_journal"])) {
+        setJournal(data["memory_journal"] as unknown as MemoryJournalItem[]);
+      }
+      if (Array.isArray(data["caregiver_links"])) {
+        setCaregiverLinks(data["caregiver_links"] as unknown as CaregiverLink[]);
+      }
+    },
+    []
+  );
+
   // Two-way Supabase Realtime subscription + initial verified cloud pull (non-demo users only)
   useEffect(() => {
     if (isDemoUserId()) {
@@ -2313,6 +2358,7 @@ export function useMemoryBondStore() {
       const snap = await pullCloudSnapshotForUser(uid);
       if (!active) return;
       if (snap.ok && snap.data) {
+        applyCloudSnapshot(snap.data as Record<string, unknown[]>);
         setCloudSyncState("synced");
         setLastSyncTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       } else {
@@ -2321,9 +2367,12 @@ export function useMemoryBondStore() {
       unsubscribe = subscribeToCloudSync(uid, async () => {
         const refreshed = await pullCloudSnapshotForUser(uid);
         if (!active) return;
-        if (refreshed.ok) {
+        if (refreshed.ok && refreshed.data) {
+          applyCloudSnapshot(refreshed.data as Record<string, unknown[]>);
           setCloudSyncState("synced");
           setLastSyncTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        } else {
+          setCloudSyncState("error");
         }
       });
     })();
@@ -2331,12 +2380,13 @@ export function useMemoryBondStore() {
       active = false;
       unsubscribe();
     };
-  }, [isOnline, offlineModeForced]);
+  }, [applyCloudSnapshot, isOnline, offlineModeForced]);
 
   const addMedicine = useCallback((med: Omit<Medicine, "id">) => {
+    const tempId = `med-${Date.now()}`;
     const newMed: Medicine = {
       ...med,
-      id: `med-${Date.now()}`,
+      id: tempId,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -2360,7 +2410,12 @@ export function useMemoryBondStore() {
           notes: newMed.notes,
         },
         newMed.senior_id || selectedSeniorId
-      ).then((r) => setCloudSyncState(r.ok ? "synced" : "local_only"));
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setMedicines((prev) => prev.map((m) => (m.id === tempId ? { ...m, id: r.insertedId! } : m)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
     }
   }, [selectedSeniorId]);
 
@@ -2387,9 +2442,10 @@ export function useMemoryBondStore() {
   // Reminders
   const addReminder = useCallback((rem: Omit<Reminder, "id">): Reminder => {
     const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Asia/Kolkata";
+    const tempId = `rem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newRem: Reminder = {
       ...rem,
-      id: `rem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: tempId,
       userId: rem.userId || getActiveUserId(),
       createdAt: rem.createdAt || new Date().toISOString(),
       source: rem.source || "manual",
@@ -2413,22 +2469,50 @@ export function useMemoryBondStore() {
           active: newRem.active,
         },
         newRem.senior_id || selectedSeniorId
-      ).then((r) => setCloudSyncState(r.ok ? "synced" : "local_only"));
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setReminders((prev) => prev.map((x) => (x.id === tempId ? { ...x, id: r.insertedId! } : x)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
     }
     return newRem;
   }, [enqueueOfflineAction, selectedSeniorId]);
 
   const updateReminder = useCallback((id: string, patch: Partial<Reminder>) => {
     setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("reminders", "update", { id, ...patch }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const toggleReminder = useCallback((id: string) => {
-    setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r)));
-  }, []);
+    let nextActive = true;
+    setReminders((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        nextActive = !r.active;
+        return { ...r, active: nextActive };
+      })
+    );
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("reminders", "update", { id, active: nextActive }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const markReminderDone = useCallback((id: string) => {
-    setReminders((prev) => prev.map((r): Reminder => (r.id === id ? { ...r, last_done: getTodayDateString() } : r)));
-  }, []);
+    const today = getTodayDateString();
+    setReminders((prev) => prev.map((r): Reminder => (r.id === id ? { ...r, last_done: today } : r)));
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("reminders", "update", { id, active: true }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const snoozeReminder = useCallback((id: string, minutes: number) => {
     const now = new Date(Date.now() + minutes * 60000);
@@ -2436,35 +2520,95 @@ export function useMemoryBondStore() {
     setReminders((prev) =>
       prev.map((r) => (r.id === id ? { ...r, time: newTime, last_done: null } : r))
     );
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("reminders", "update", { id, time: newTime }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const deleteReminder = useCallback((id: string) => {
     setReminders((prev) => prev.filter((r) => r.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("reminders", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   // Routines
   const toggleRoutineDone = useCallback((id: string) => {
     const today = getTodayDateString();
+    let nextDone: string | null = today;
     enqueueOfflineAction("TOGGLE_ROUTINE", { id, date: today });
     setRoutines((prev) =>
-      prev.map((rt): DailyRoutine => (rt.id === id ? { ...rt, done_date: rt.done_date === today ? null : today } : rt))
+      prev.map((rt): DailyRoutine => {
+        if (rt.id !== id) return rt;
+        nextDone = rt.done_date === today ? null : today;
+        return { ...rt, done_date: nextDone };
+      })
     );
-  }, [enqueueOfflineAction]);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("daily_routines", "update", { id, done_date: nextDone }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [enqueueOfflineAction, selectedSeniorId]);
 
   const addRoutine = useCallback((rt: Omit<DailyRoutine, "id">) => {
-    const newRt: DailyRoutine = { ...rt, id: `rt-${Date.now()}` };
+    const tempId = `rt-${Date.now()}`;
+    const newRt: DailyRoutine = { ...rt, id: tempId };
     setRoutines((prev) => [...prev, newRt]);
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "daily_routines",
+        "insert",
+        { time: newRt.time, activity: newRt.activity, icon: newRt.icon, done_date: newRt.done_date },
+        selectedSeniorId
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setRoutines((prev) => prev.map((x) => (x.id === tempId ? { ...x, id: r.insertedId! } : x)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
+    }
+  }, [selectedSeniorId]);
 
   // Appointments
   const addAppointment = useCallback((app: Omit<Appointment, "id">) => {
-    const newApp: Appointment = { ...app, id: `app-${Date.now()}` };
+    const tempId = `app-${Date.now()}`;
+    const newApp: Appointment = { ...app, id: tempId };
     setAppointments((prev) => [...prev, newApp]);
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "appointments",
+        "insert",
+        {
+          title: newApp.title,
+          kind: newApp.kind,
+          date: newApp.date,
+          time: newApp.time,
+          location: newApp.location,
+          notes: newApp.notes,
+        },
+        newApp.senior_id || selectedSeniorId
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setAppointments((prev) => prev.map((x) => (x.id === tempId ? { ...x, id: r.insertedId! } : x)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
+    }
+  }, [selectedSeniorId]);
 
   const deleteAppointment = useCallback((id: string) => {
     setAppointments((prev) => prev.filter((a) => a.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("appointments", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const setAppointmentStatus = useCallback((id: string, status: "scheduled" | "completed" | "cancelled") => {
     setAppointments((prev) =>
@@ -2482,29 +2626,88 @@ export function useMemoryBondStore() {
 
   // Memory Cues
   const addMemoryCue = useCallback((cue: Omit<MemoryCue, "id">) => {
-    const newCue: MemoryCue = { ...cue, id: `cue-${Date.now()}` };
+    const tempId = `cue-${Date.now()}`;
+    const newCue: MemoryCue = { ...cue, id: tempId };
     setMemoryCues((prev) => [...prev, newCue]);
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "memory_cues",
+        "insert",
+        { category: newCue.category, title: newCue.title, detail: newCue.detail },
+        selectedSeniorId
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setMemoryCues((prev) => prev.map((c) => (c.id === tempId ? { ...c, id: r.insertedId! } : c)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
+    }
+  }, [selectedSeniorId]);
 
   const deleteMemoryCue = useCallback((id: string) => {
     setMemoryCues((prev) => prev.filter((c) => c.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("memory_cues", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   // Journal
   const addJournalEntry = useCallback((item: Omit<MemoryJournalItem, "id">) => {
-    const newItem: MemoryJournalItem = { ...item, id: `jou-${Date.now()}` };
+    const tempId = `jou-${Date.now()}`;
+    const newItem: MemoryJournalItem = { ...item, id: tempId };
     enqueueOfflineAction("ADD_JOURNAL", newItem);
     setJournal((prev) => [newItem, ...prev]);
-  }, [enqueueOfflineAction]);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "memory_journal",
+        "insert",
+        { title: newItem.title, body: newItem.body, entry_date: newItem.entry_date, kind: newItem.kind },
+        selectedSeniorId
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setJournal((prev) => prev.map((j) => (j.id === tempId ? { ...j, id: r.insertedId! } : j)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
+    }
+  }, [enqueueOfflineAction, selectedSeniorId]);
 
   const deleteJournalEntry = useCallback((id: string) => {
     setJournal((prev) => prev.filter((j) => j.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("memory_journal", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   // Emergency Contacts & Automated Birthday Reminder scheduling
   const addContact = useCallback((contact: Omit<EmergencyContact, "id">) => {
-    const newContact: EmergencyContact = { ...contact, id: `em-${Date.now()}` };
+    const tempId = `em-${Date.now()}`;
+    const newContact: EmergencyContact = { ...contact, id: tempId };
     setContacts((prev) => [...prev, newContact]);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "emergency_contacts",
+        "insert",
+        {
+          name: newContact.name,
+          relationship: newContact.relationship,
+          phone: newContact.phone,
+          email: newContact.email,
+          priority: newContact.priority,
+          is_emergency: newContact.is_emergency,
+        },
+        selectedSeniorId
+      ).then((r) => {
+        if (r.ok && r.insertedId) {
+          setContacts((prev) => prev.map((c) => (c.id === tempId ? { ...c, id: r.insertedId! } : c)));
+        }
+        setCloudSyncState(r.ok ? "synced" : "error");
+      });
+    }
 
     // Automatically schedule birthday reminder if birthday is provided
     if (contact.birthday) {
@@ -2526,15 +2729,25 @@ export function useMemoryBondStore() {
       };
       setReminders((prev) => [bdayReminder, ...prev]);
     }
-  }, []);
+  }, [selectedSeniorId]);
 
   const updateContact = useCallback((id: string, patch: Partial<EmergencyContact>) => {
     setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("emergency_contacts", "update", { id, ...patch }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const deleteContact = useCallback((id: string) => {
     setContacts((prev) => prev.filter((c) => c.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("emergency_contacts", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "error")
+      );
+    }
+  }, [selectedSeniorId]);
 
   // Game Sessions with rich cognitive metrics
   const recordGameSession = useCallback((
