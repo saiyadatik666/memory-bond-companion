@@ -125,7 +125,7 @@ export function CaregiverPhotoVerifyCard({ store }: { store: MemoryBondStore }) 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-lg font-black text-[#0F243E] flex items-center gap-2">
-              <Camera className="h-5 w-5 text-[#1E6FD9]" /> Side-by-Side Dose Photo Verification
+              <Camera className="h-5 w-5 text-[#1E6FD9]" /> Verify Dose Photo
             </h3>
             <p className="text-xs font-semibold text-[#5B728D]">
               Compare your expected reference photo with the wrapper photo submitted by the senior.

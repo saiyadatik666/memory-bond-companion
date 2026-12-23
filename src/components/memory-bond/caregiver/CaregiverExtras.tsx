@@ -150,7 +150,7 @@ export function CaregiverExtrasSection({
         <div className="rounded-[28px] border-2 border-[#BAE6FD] bg-gradient-to-br from-[#F0F9FF] via-white to-[#EEF2FF]/60 p-5 sm:p-6 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-lg font-black text-[#0F243E] font-display flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-[#0284C7]" /> Gentle Routine Trend Check
+              <TrendingUp className="h-5 w-5 text-[#0284C7]" /> Routine Insights
             </h3>
             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#BAE6FD] text-[#0369A1]">
               Non-diagnostic
@@ -259,10 +259,10 @@ export function CaregiverExtrasSection({
         </form>
       </div>
 
-      {/* Row 2: Multi-Caregiver Shift Handover Notes */}
+      {/* Row 2: Care Notes */}
       <div className="rounded-[28px] border-2 border-[#DDD6FE] bg-gradient-to-br from-[#F5F3FF]/80 via-white to-[#EEF2FF]/50 p-5 sm:p-6 shadow-xs space-y-3">
         <h3 className="text-lg font-black text-[#4C1D95] font-display flex items-center gap-2">
-          <ClipboardList className="h-5 w-5 text-[#6D28D9]" /> Multi-Caregiver Shift Handover Log
+          <ClipboardList className="h-5 w-5 text-[#6D28D9]" /> Care Notes
         </h3>
         <form onSubmit={handleAddHandover} className="flex flex-col sm:flex-row gap-2">
           <Input

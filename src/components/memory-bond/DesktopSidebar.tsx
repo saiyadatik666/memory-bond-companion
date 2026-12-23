@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Home,
   Gamepad2,
@@ -12,9 +12,11 @@ import {
   Bell,
   ShieldAlert,
   Settings,
-  ShieldCheck,
   Sun,
   MapPin,
+  CheckSquare,
+  BarChart3,
+  ChevronDown,
 } from "lucide-react";
 import type { MemoryBondStore, UserRole } from "@/lib/memoryBondStore";
 import { useI18n } from "@/lib/i18n";
@@ -39,7 +41,8 @@ export function DesktopSidebar({
 }: DesktopSidebarProps) {
   const { t, lang } = useI18n();
   const role: UserRole = store.profile.role;
-  const unreadCount = store.notifications.filter((n) => !n.read).length || 3;
+  const unreadCount = store.notifications.filter((n) => !n.read).length;
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   // Primary Navigation mapping based on role & matching reference image
   type NavItem = {
@@ -65,42 +68,65 @@ export function DesktopSidebar({
   ];
 
   const caregiverNavItems: NavItem[] = [
-    { id: "caregiver", label: t("caregiverDashboard") || "Dashboard", icon: Home },
-    { id: "ner_logistics", label: t("nerAccessibility") || "NER Accessibility", icon: MapPin },
+    { id: "caregiver", label: t("home") || "Home", icon: Home },
+    { id: "seniors", label: "My Seniors", icon: Users },
+    { id: "tasks", label: "Tasks", icon: CheckSquare },
     { id: "medicines", label: t("medicines") || "Medicines", icon: Pill },
-    { id: "appointments", label: t("appointments") || "Appointments", icon: Calendar },
-    { id: "family", label: t("family") || "Care Network", icon: Users },
-    { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
-    { id: "family_tree", label: t("qaFamilyTree") || "Family Tree", icon: Users },
-    { id: "routine", label: t("routine") || "Daily Routine", icon: Sun },
-    { id: "yoga", label: lang === "hi" ? "योग व व्यायाम" : "Yoga", icon: Heart },
-    { id: "garden", label: t("qaMemoryGarden") || "Memory Garden", icon: Leaf },
-    { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
+    { id: "family", label: "Care Team", icon: Heart },
+    { id: "settings", label: t("settings") || "Settings", icon: Settings },
   ];
 
   const mainNavItems = role === "caregiver" ? caregiverNavItems : seniorNavItems;
 
-  const secondaryNavItems: NavItem[] = [
-    {
-      id: "notifications",
-      label: t("notifications") || "Notifications",
-      icon: Bell,
-      isAction: true,
-      onAction: onOpenNotifications,
-    },
-    {
-      id: "sos",
-      label: t("sos") || "SOS",
-      icon: ShieldAlert,
-      isAction: true,
-      onAction: onOpenSos,
-    },
-    {
-      id: "settings",
-      label: t("settings") || "Settings",
-      icon: Settings,
-    },
+  const caregiverSubmenuItems: NavItem[] = [
+    { id: "alerts", label: "Alerts", icon: Bell },
+    { id: "appointments", label: t("appointments") || "Appointments", icon: Calendar },
+    { id: "yoga", label: lang === "hi" ? "योग व व्यायाम" : "Exercise", icon: Sun },
+    { id: "ner_logistics", label: "Travel & Safety", icon: MapPin },
+    { id: "family_tree", label: "Family & Memories", icon: Users },
+    { id: "cultural", label: t("qaCulturalHub") || "Cultural Hub", icon: Compass },
+    { id: "voice", label: t("qaVoiceAi") || "Voice AI", icon: Mic, isAction: true, onAction: onOpenVoice },
   ];
+
+  const secondaryNavItems: NavItem[] = role === "caregiver"
+    ? [
+        {
+          id: "notifications",
+          label: t("notifications") || "Notifications",
+          icon: Bell,
+          isAction: true,
+          onAction: onOpenNotifications,
+        },
+        {
+          id: "sos",
+          label: t("sos") || "SOS",
+          icon: ShieldAlert,
+          isAction: true,
+          onAction: onOpenSos,
+        },
+      ]
+    : [
+        {
+          id: "notifications",
+          label: t("notifications") || "Notifications",
+          icon: Bell,
+          isAction: true,
+          onAction: onOpenNotifications,
+        },
+        {
+          id: "sos",
+          label: t("sos") || "SOS",
+          icon: ShieldAlert,
+          isAction: true,
+          onAction: onOpenSos,
+        },
+        {
+          id: "settings",
+          label: t("settings") || "Settings",
+          icon: Settings,
+        },
+      ];
 
   return (
     <aside
@@ -156,6 +182,42 @@ export function DesktopSidebar({
             );
           })}
         </nav>
+
+        {/* Caregiver Secondary Care Tools Submenu */}
+        {role === "caregiver" && (
+          <div className="mt-3 pt-3 border-t border-[#EDF2F7]">
+            <button
+              type="button"
+              onClick={() => setToolsOpen((v) => !v)}
+              aria-expanded={toolsOpen}
+              className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider text-[#627D98] hover:text-[#0F243E] cursor-pointer"
+            >
+              <span>Care Tools</span>
+              <ChevronDown className={`h-4 w-4 transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
+            </button>
+            {toolsOpen && (
+              <div className="mt-1 space-y-1">
+                {caregiverSubmenuItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => (item.isAction && item.onAction ? item.onAction() : onNavigate(item.id))}
+                      className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-bold transition-all text-left cursor-pointer ${
+                        isActive ? "bg-[#E6F0FC] text-[#1E6FD9] font-black" : "text-[#486581] hover:bg-[#F2F7FC]"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Subtle Divider */}
         <div className="my-4 border-t border-[#EDF2F7] mx-2" />

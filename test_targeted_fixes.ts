@@ -1048,6 +1048,39 @@ async function run() {
     assert.equal(extracted.caregiverName, "Atik Caregiver");
   });
 
+  await test("Caregiver IA routes authorized and per-senior scoped summary isolates Biren Gogoi from Meena/Ramesh", () => {
+    for (const tab of ["caregiver", "seniors", "tasks", "alerts", "analytics"]) {
+      assert.equal(auth.isTabAuthorized("caregiver", tab), true, `Expected caregiver authorized for ${tab}`);
+    }
+    assert.equal(auth.isTabAuthorized("caregiver", "games"), false);
+
+    const sorted = care.sortSeniorsByUrgency(storeMod.DEMO_ASSIGNED_SENIORS);
+    assert.equal(sorted[0]?.status, "urgent");
+
+    const biren = storeMod.DEMO_ASSIGNED_SENIORS.find((s) => s.id === "senior-biren");
+    assert.ok(biren);
+    const scoped = care.getSeniorScopedSummary(
+      biren,
+      {
+        medicinesTotal: 3,
+        medicinesTakenToday: 2,
+        hydrationGlasses: 5,
+        hydrationTarget: 8,
+        routinesDone: 4,
+        routinesTotal: 5,
+        cognitiveScore: 82,
+        sessionsCount: 3,
+      },
+      false
+    );
+    assert.equal(scoped.medicineTaken, 1);
+    assert.equal(scoped.medicineTotal, 2);
+    assert.equal(scoped.hydrationGlasses, 3);
+    assert.equal(scoped.hydrationTarget, 6);
+    assert.equal(scoped.cognitiveScore, 54);
+    assert.ok(!/ramesh/i.test(scoped.summaryNote));
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

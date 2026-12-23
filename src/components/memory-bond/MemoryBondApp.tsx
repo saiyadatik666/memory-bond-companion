@@ -499,10 +499,20 @@ export function MemoryBondApp() {
                 )
               )}
 
-              {/* Caregiver Dashboard: Accessible ONLY to Caregiver / Family role */}
-              {currentTab === "caregiver" && (
+              {/* Caregiver Portal Views: Home, My Seniors, Tasks, Alerts, Analytics */}
+              {(currentTab === "caregiver" ||
+                currentTab === "seniors" ||
+                currentTab === "tasks" ||
+                currentTab === "alerts" ||
+                currentTab === "analytics") && (
                 currentRole !== "senior" ? (
-                  <CaregiverDashboard store={store} onNavigate={handleNavigate} />
+                  <CaregiverDashboard
+                    store={store}
+                    onNavigate={handleNavigate}
+                    activeSection={currentTab}
+                    onOpenSos={handleOpenSos}
+                    onOpenVoice={() => setIsVoiceOpen(true)}
+                  />
                 ) : (
                   <SeniorHome
                     store={store}
@@ -623,6 +633,7 @@ export function MemoryBondApp() {
           role={currentRole}
           onOpenSos={handleOpenSos}
           onOpenVoice={() => setIsVoiceOpen(true)}
+          unreadAlertsCount={store.alerts.filter((a) => !a.resolved).length}
         />
 
         {/* Global Modals */}

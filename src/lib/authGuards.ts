@@ -74,6 +74,10 @@ export const SENIOR_ALLOWED_TABS: readonly string[] = [
  */
 export const CAREGIVER_ALLOWED_TABS: readonly string[] = [
   "caregiver",
+  "seniors",
+  "tasks",
+  "alerts",
+  "analytics",
   "yoga",
   "medicines",
   "appointments",

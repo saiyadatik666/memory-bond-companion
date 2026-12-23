@@ -693,3 +693,89 @@ export function getSavedGameLevel(
   const firstLevel = sessions?.[0]?.level;
   return typeof firstLevel === "number" && firstLevel >= 1 ? Math.floor(firstLevel) : 1;
 }
+
+export interface SeniorMetricSource {
+  id: string;
+  name: string;
+  age?: number;
+  region?: string;
+  status: "stable" | "needs_attention" | "urgent";
+  medicineTaken: number;
+  medicineTotal: number;
+  hydrationGlasses: number;
+  hydrationTarget: number;
+  routinesDone: number;
+  routinesTotal: number;
+  cesScore: number;
+  lastActive: string;
+  lastSync: string;
+  recentAlert?: string;
+}
+
+/**
+ * Sorts assigned seniors by urgency: Urgent -> Needs Attention -> On Track.
+ */
+export function sortSeniorsByUrgency<T extends { status: "stable" | "needs_attention" | "urgent" }>(seniors: T[]): T[] {
+  const rank = { urgent: 0, needs_attention: 1, stable: 2 } as const;
+  return [...seniors].sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3));
+}
+
+/**
+ * Derives a senior's exact scoped metrics from the active senior record or live store totals,
+ * preventing cross-senior data bleed (e.g. Biren Gogoi never displays Ramesh's or Meena's stats).
+ */
+export function getSeniorScopedSummary(
+  senior: SeniorMetricSource | null | undefined,
+  liveTotals: {
+    medicinesTotal: number;
+    medicinesTakenToday: number;
+    hydrationGlasses: number;
+    hydrationTarget: number;
+    routinesDone: number;
+    routinesTotal: number;
+    cognitiveScore: number;
+    sessionsCount: number;
+  },
+  isPrimaryOrLinked: boolean
+) {
+  if (!senior) {
+    return {
+      medicineTaken: liveTotals.medicinesTakenToday,
+      medicineTotal: liveTotals.medicinesTotal,
+      hydrationGlasses: liveTotals.hydrationGlasses,
+      hydrationTarget: liveTotals.hydrationTarget,
+      routinesDone: liveTotals.routinesDone,
+      routinesTotal: liveTotals.routinesTotal,
+      cognitiveScore: liveTotals.sessionsCount > 0 ? liveTotals.cognitiveScore : 0,
+      summaryNote: "No senior selected",
+    };
+  }
+
+  // If this is the live linked/primary senior in a real account, prefer live store counts;
+  // for distinct assigned seniors in demo/multi-senior mode, always return that senior's own scoped counts.
+  if (isPrimaryOrLinked && senior.id.startsWith("senior_linked_")) {
+    return {
+      medicineTaken: liveTotals.medicinesTakenToday,
+      medicineTotal: liveTotals.medicinesTotal,
+      hydrationGlasses: liveTotals.hydrationGlasses,
+      hydrationTarget: liveTotals.hydrationTarget,
+      routinesDone: liveTotals.routinesDone,
+      routinesTotal: liveTotals.routinesTotal,
+      cognitiveScore: liveTotals.sessionsCount > 0 ? liveTotals.cognitiveScore : senior.cesScore,
+      summaryNote: senior.recentAlert || `${senior.name}: ${senior.routinesDone}/${senior.routinesTotal} routines`,
+    };
+  }
+
+  return {
+    medicineTaken: senior.medicineTaken,
+    medicineTotal: senior.medicineTotal,
+    hydrationGlasses: senior.hydrationGlasses,
+    hydrationTarget: senior.hydrationTarget,
+    routinesDone: senior.routinesDone,
+    routinesTotal: senior.routinesTotal,
+    cognitiveScore: senior.cesScore,
+    summaryNote:
+      senior.recentAlert ||
+      `${senior.name}: ${senior.routinesDone} of ${senior.routinesTotal} routine steps logged`,
+  };
+}
