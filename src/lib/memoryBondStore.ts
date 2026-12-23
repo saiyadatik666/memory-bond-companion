@@ -2205,9 +2205,27 @@ export function useMemoryBondStore() {
         delivery_status: deliveryStatus,
       };
       setMedicineLogs((logs) => [log, ...logs]);
+      if (!isDemoUserId()) {
+        void syncCareRecordToCloud(
+          "medicine_logs",
+          "insert",
+          {
+            medicine_id: id,
+            status,
+            scheduled_time: resolvedSlot,
+            taken_at: now.toISOString(),
+          },
+          targetMed?.senior_id || selectedSeniorId
+        ).then((r) => {
+          if (r.ok && r.insertedId) {
+            setMedicineLogs((logs) => logs.map((l) => (l.id === log.id ? { ...l, id: r.insertedId! } : l)));
+          }
+          setCloudSyncState(r.ok ? "synced" : "error");
+        });
+      }
       return { recorded: true, log };
     },
-    [enqueueOfflineAction, medicines, medicineLogs, offlineModeForced, isOnline]
+    [enqueueOfflineAction, medicines, medicineLogs, offlineModeForced, isOnline, selectedSeniorId]
   );
 
   const verifyMedicineLog = useCallback(
@@ -2272,13 +2290,23 @@ export function useMemoryBondStore() {
   }, [markMedicineStatus]);
 
   const refillMedicine = useCallback((id: string, quantity: number, note?: string) => {
+    let nextStock = 0;
     setMedicines((prev) =>
       prev.map((med) => {
         if (med.id !== id) return med;
-        const newStock = med.stock + quantity;
-        return { ...med, stock: newStock };
+        nextStock = med.stock + quantity;
+        return { ...med, stock: nextStock };
       })
     );
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "medicine_refills",
+        "insert",
+        { medicine_id: id, quantity, note: note || null },
+        selectedSeniorId
+      ).then((r) => setCloudSyncState(r.ok ? "synced" : "error"));
+      void syncCareRecordToCloud("medicines", "update", { id, stock: nextStock }, selectedSeniorId);
+    }
 
     const notif: AppNotification = {
       id: `refill-${Date.now()}`,
@@ -2294,7 +2322,7 @@ export function useMemoryBondStore() {
   // Hydrate ALL React state slices from a verified Supabase snapshot (maps user_id -> senior_id)
   const applyCloudSnapshot = useCallback(
     (data: Record<string, unknown[]>) => {
-      const mapSeniorId = (row: Record<string, unknown>) => ({
+      const mapSeniorId = (row: Record<string, unknown>): Record<string, unknown> => ({
         ...row,
         senior_id: typeof row["user_id"] === "string" ? row["user_id"] : row["senior_id"],
       });
@@ -2306,7 +2334,23 @@ export function useMemoryBondStore() {
         setMedicineLogs(data["medicine_logs"] as unknown as MedicineLog[]);
       }
       if (Array.isArray(data["reminders"])) {
-        setReminders(data["reminders"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as Reminder));
+        const remLogs = Array.isArray(data["reminder_logs"]) ? (data["reminder_logs"] as Array<Record<string, unknown>>) : [];
+        const latestDoneMap = new Map<string, string>();
+        for (const lg of remLogs) {
+          const rid = typeof lg["reminder_id"] === "string" ? lg["reminder_id"] : "";
+          const at = typeof lg["logged_at"] === "string" ? lg["logged_at"].slice(0, 10) : "";
+          if (rid && at && lg["status"] === "completed") {
+            const prev = latestDoneMap.get(rid) || "";
+            if (at > prev) latestDoneMap.set(rid, at);
+          }
+        }
+        setReminders(
+          data["reminders"].map((r) => {
+            const row = mapSeniorId(r as Record<string, unknown>);
+            const rid = typeof row["id"] === "string" ? row["id"] : "";
+            return { ...row, last_done: latestDoneMap.get(rid) || row["last_done"] || null } as unknown as Reminder;
+          })
+        );
       }
       if (Array.isArray(data["appointments"])) {
         setAppointments(data["appointments"].map((r) => mapSeniorId(r as Record<string, unknown>) as unknown as Appointment));
@@ -2380,7 +2424,7 @@ export function useMemoryBondStore() {
       active = false;
       unsubscribe();
     };
-  }, [applyCloudSnapshot, isOnline, offlineModeForced]);
+  }, [applyCloudSnapshot, isOnline, offlineModeForced, profile.id]);
 
   const addMedicine = useCallback((med: Omit<Medicine, "id">) => {
     const tempId = `med-${Date.now()}`;
@@ -2506,11 +2550,15 @@ export function useMemoryBondStore() {
 
   const markReminderDone = useCallback((id: string) => {
     const today = getTodayDateString();
+    const nowIso = new Date().toISOString();
     setReminders((prev) => prev.map((r): Reminder => (r.id === id ? { ...r, last_done: today } : r)));
     if (!isDemoUserId()) {
-      void syncCareRecordToCloud("reminders", "update", { id, active: true }, selectedSeniorId).then((r) =>
-        setCloudSyncState(r.ok ? "synced" : "error")
-      );
+      void syncCareRecordToCloud(
+        "reminder_logs",
+        "insert",
+        { reminder_id: id, status: "completed", logged_at: nowIso },
+        selectedSeniorId
+      ).then((r) => setCloudSyncState(r.ok ? "synced" : "error"));
     }
   }, [selectedSeniorId]);
 
@@ -2611,18 +2659,27 @@ export function useMemoryBondStore() {
   }, [selectedSeniorId]);
 
   const setAppointmentStatus = useCallback((id: string, status: "scheduled" | "completed" | "cancelled") => {
+    const completedAt = status === "completed" ? new Date().toISOString() : undefined;
     setAppointments((prev) =>
       prev.map((a) =>
         a.id === id
           ? {
               ...a,
               status,
-              completed_at: status === "completed" ? new Date().toISOString() : undefined,
+              completed_at: completedAt,
             }
           : a
       )
     );
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "appointments",
+        "update",
+        { id, status, completed_at: completedAt ?? null },
+        selectedSeniorId
+      ).then((r) => setCloudSyncState(r.ok ? "synced" : "error"));
+    }
+  }, [selectedSeniorId]);
 
   // Memory Cues
   const addMemoryCue = useCallback((cue: Omit<MemoryCue, "id">) => {

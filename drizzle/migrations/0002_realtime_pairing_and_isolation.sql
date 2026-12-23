@@ -99,6 +99,11 @@ ALTER TABLE public.notifications
   ADD COLUMN IF NOT EXISTS acknowledged_at timestamptz,
   ADD COLUMN IF NOT EXISTS dose_slot_id text;
 
+-- 2b. Appointment completion tracking (idempotent)
+ALTER TABLE public.appointments
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'scheduled',
+  ADD COLUMN IF NOT EXISTS completed_at timestamptz;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_dose_dedupe
   ON public.notifications (user_id, dose_slot_id)
   WHERE dose_slot_id IS NOT NULL;

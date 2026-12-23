@@ -327,7 +327,9 @@ export async function savePushSubscriptionToCloud(params: {
 export type SyncableTable =
   | "medicines"
   | "medicine_logs"
+  | "medicine_refills"
   | "reminders"
+  | "reminder_logs"
   | "appointments"
   | "daily_routines"
   | "emergency_contacts"
@@ -425,7 +427,9 @@ export async function pullCloudSnapshotForUser(userId: string): Promise<{
     const tables: SyncableTable[] = [
       "medicines",
       "medicine_logs",
+      "medicine_refills",
       "reminders",
+      "reminder_logs",
       "appointments",
       "daily_routines",
       "emergency_contacts",
