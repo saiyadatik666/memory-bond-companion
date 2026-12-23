@@ -930,68 +930,111 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
   }
 
   // ==========================================================================
-  // SCREEN 4B: CAREGIVER / FAMILY SIGN IN
+  // SCREEN 4B: CAREGIVER / FAMILY SIGN IN (Responsive Desktop Split + Mobile)
   // ==========================================================================
   return (
-    <div className="min-h-screen bg-[#F4F8FD] flex flex-col items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300">
-      <div className="w-full max-w-[440px] rounded-3xl bg-white border border-[#DCE6F2] shadow-[0_12px_36px_rgba(15,36,62,0.08)] p-6 sm:p-8 space-y-5">
-        <div className="relative flex items-center justify-center border-b border-[#E8EEF5] pb-4">
-          <button
-            type="button"
-            onClick={() => setStage("role")}
-            aria-label="Back to role selection"
-            className="absolute left-0 top-0 p-2 rounded-xl text-[#5B728D] hover:text-[#0F243E] hover:bg-[#F4F8FD] transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div className="text-center space-y-1.5 px-8">
-            <div className="flex justify-center">
-              <MemoryBondLogo variant="horizontal" size="sm" />
-            </div>
-            <h2 className="text-xl font-black text-[#0F243E] font-display tracking-tight">
-              {t("roleCaregiver") || "Caregiver & Family"}
+    <div className="min-h-screen bg-[#F4F8FD] flex flex-col items-center justify-center p-3 sm:p-6 animate-in fade-in duration-300">
+      <div className="w-full max-w-[440px] lg:max-w-[920px] rounded-3xl bg-white border border-[#DCE6F2] shadow-[0_14px_40px_rgba(15,36,62,0.08)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* Desktop Left Visual Story Panel (hidden on mobile) */}
+        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-gradient-to-b from-[#EFF6FF] via-[#F4F8FD] to-[#E0F2FE] p-8 border-r border-[#E2EAF5]">
+          <div className="space-y-4">
+            <MemoryBondLogo variant="horizontal" size="sm" />
+            <h2 className="text-3xl font-black text-[#0F243E] font-display leading-tight pt-2">
+              Care, wherever you are.
             </h2>
-            <p className="text-xs text-[#5B728D] font-medium">
-              {t("manageAndAssistSenior") || "Sign in or create an account to manage care"}
+            <p className="text-sm font-medium text-[#486581] leading-relaxed">
+              Monitor daily routines, confirm medicines, and stay close to the people you love.
             </p>
+          </div>
+          <div className="pt-6">
+            <div className="rounded-3xl overflow-hidden border-2 border-white shadow-lg aspect-[4/3] bg-white">
+              <img
+                src="/images/family/sunita.jpg"
+                alt="Caregiver and family connection"
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
           </div>
         </div>
 
-        {/* Mode switcher: Sign In vs Sign Up */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F1F5F9] border border-[#E2EAF5] text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode("signin");
-              setErrorMessage(null);
-              setSuccessMessage(null);
-              setShowLocalReset(false);
-            }}
-            className={`py-2.5 rounded-xl transition-all cursor-pointer ${
-              authMode === "signin"
-                ? "bg-[#1E6FD9] text-white shadow-xs font-black"
-                : "text-[#5B728D] hover:text-[#0F243E]"
-            }`}
-          >
-            {t("signIn") || "Sign In"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode("signup");
-              setErrorMessage(null);
-              setSuccessMessage(null);
-              setShowLocalReset(false);
-            }}
-            className={`py-2.5 rounded-xl transition-all cursor-pointer ${
-              authMode === "signup"
-                ? "bg-[#1E6FD9] text-white shadow-xs font-black"
-                : "text-[#5B728D] hover:text-[#0F243E]"
-            }`}
-          >
-            {t("signUp") || "Create Account"}
-          </button>
-        </div>
+        {/* Right Form Panel (Desktop) / Single Column (Mobile) */}
+        <div className="lg:col-span-7 p-6 sm:p-8 space-y-5">
+          {/* Mobile Brand Header */}
+          <div className="flex lg:hidden justify-center pb-1">
+            <MemoryBondLogo variant="horizontal" size="sm" />
+          </div>
+
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-black text-[#0F243E] font-display tracking-tight">
+                {authMode === "signup" ? (t("signUp") || "Create account") : (t("roleCaregiver") || "Caregiver sign in")}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5B728D] font-medium mt-0.5">
+                {t("manageAndAssistSenior") || "Manage care for the people you love."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={lang}
+                onChange={(e) => {
+                  const next = e.target.value as any;
+                  setLang(next);
+                  store.updateProfile({ language: next });
+                }}
+                aria-label="Select language"
+                className="h-9 px-2.5 rounded-xl border border-[#DCE6F2] bg-[#F8FAFC] text-xs font-bold text-[#0F243E] cursor-pointer"
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.native}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setStage("role")}
+                className="h-9 px-2.5 rounded-xl text-xs font-black text-[#1E6FD9] hover:bg-[#EFF6FF] transition-colors cursor-pointer"
+              >
+                Switch role
+              </button>
+            </div>
+          </div>
+
+          {/* Mode switcher: Sign In vs Create Account */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F1F5F9] border border-[#E2EAF5] text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("signin");
+                setErrorMessage(null);
+                setSuccessMessage(null);
+                setShowLocalReset(false);
+              }}
+              className={`py-2.5 rounded-xl transition-all cursor-pointer ${
+                authMode === "signin"
+                  ? "bg-[#1E6FD9] text-white shadow-xs font-black"
+                  : "text-[#5B728D] hover:text-[#0F243E]"
+              }`}
+            >
+              {t("signIn") || "Sign in"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("signup");
+                setErrorMessage(null);
+                setSuccessMessage(null);
+                setShowLocalReset(false);
+              }}
+              className={`py-2.5 rounded-xl transition-all cursor-pointer ${
+                authMode === "signup"
+                  ? "bg-[#1E6FD9] text-white shadow-xs font-black"
+                  : "text-[#5B728D] hover:text-[#0F243E]"
+              }`}
+            >
+              {t("signUp") || "Create account"}
+            </button>
+          </div>
 
         {/* Caregiver Form */}
         <form onSubmit={handleCaregiverAuth} className="space-y-3.5">
@@ -1198,17 +1241,33 @@ export function LoginScreen({ store, onAuthenticated }: LoginScreenProps) {
 
         </form>
 
-        {/* 1-Click Instant Caregiver Demo Access */}
-        <div className="pt-2 border-t border-border space-y-2">
-          <Button
-            type="button"
-            onClick={handleDemoCaregiverLogin}
-            variant="secondary"
-            className="w-full h-11 rounded-2xl font-black text-xs gap-2 border border-primary/30 text-foreground cursor-pointer hover:bg-primary/10"
-          >
-            <Sparkles className="h-4 w-4 text-primary" />
-            {t("oneClickCaregiverDemo") || "1-Click Demo Caregiver Portal Access"}
-          </Button>
+          {/* 1-Click Instant Caregiver Demo Access */}
+          <div className="pt-2 space-y-2.5">
+            <Button
+              type="button"
+              onClick={handleDemoCaregiverLogin}
+              variant="outline"
+              className="w-full h-11 rounded-2xl font-black text-xs gap-2 border-[#BFDBFE] bg-[#EFF6FF]/60 text-[#1E40AF] cursor-pointer hover:bg-[#EFF6FF]"
+            >
+              <Sparkles className="h-4 w-4 text-[#1E6FD9]" />
+              {t("oneClickCaregiverDemo") || "Explore caregiver demo"}
+            </Button>
+            <p className="text-center text-xs font-semibold text-[#5B728D]">
+              {authMode === "signin" ? "New to Memory Bond? " : "Already have an account? "}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === "signin" ? "signup" : "signin");
+                  setErrorMessage(null);
+                  setSuccessMessage(null);
+                  setShowLocalReset(false);
+                }}
+                className="font-black text-[#1E6FD9] hover:underline cursor-pointer"
+              >
+                {authMode === "signin" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
+          </div>
         </div>
       </div>
     </div>

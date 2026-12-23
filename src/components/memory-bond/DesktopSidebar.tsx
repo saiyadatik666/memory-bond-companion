@@ -71,16 +71,15 @@ export function DesktopSidebar({
     { id: "caregiver", label: t("home") || "Home", icon: Home },
     { id: "seniors", label: "My Seniors", icon: Users },
     { id: "tasks", label: "Tasks", icon: CheckSquare },
+    { id: "alerts", label: "Alerts", icon: Bell },
     { id: "medicines", label: t("medicines") || "Medicines", icon: Pill },
     { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "family", label: "Care Team", icon: Heart },
-    { id: "settings", label: t("settings") || "Settings", icon: Settings },
   ];
 
   const mainNavItems = role === "caregiver" ? caregiverNavItems : seniorNavItems;
 
   const caregiverSubmenuItems: NavItem[] = [
-    { id: "alerts", label: "Alerts", icon: Bell },
     { id: "appointments", label: t("appointments") || "Appointments", icon: Calendar },
     { id: "yoga", label: lang === "hi" ? "योग व व्यायाम" : "Exercise", icon: Sun },
     { id: "ner_logistics", label: "Travel & Safety", icon: MapPin },
@@ -91,6 +90,11 @@ export function DesktopSidebar({
 
   const secondaryNavItems: NavItem[] = role === "caregiver"
     ? [
+        {
+          id: "settings",
+          label: t("settings") || "Settings",
+          icon: Settings,
+        },
         {
           id: "notifications",
           label: t("notifications") || "Notifications",
@@ -192,7 +196,7 @@ export function DesktopSidebar({
               aria-expanded={toolsOpen}
               className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider text-[#627D98] hover:text-[#0F243E] cursor-pointer"
             >
-              <span>Care Tools</span>
+              <span>More</span>
               <ChevronDown className={`h-4 w-4 transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
             </button>
             {toolsOpen && (

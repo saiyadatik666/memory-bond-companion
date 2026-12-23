@@ -524,7 +524,7 @@ export function CaregiverDashboard({
                 No urgent alerts right now. All assigned routines are calm.
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {assignedSeniors
                   .filter((s) => s.status === "urgent" || s.status === "needs_attention")
                   .slice(0, 2)
@@ -564,8 +564,10 @@ export function CaregiverDashboard({
             )}
           </div>
 
+          {/* 2-Column Laptop Grid (8 cols My Seniors + 4 cols Today's Tasks & Upcoming Appointments) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* My Seniors (Sorted by Urgency + Search + Filter + View All) */}
-          <div className="rounded-3xl border border-[#DCE6F2] bg-white p-4 sm:p-6 space-y-4 shadow-2xs">
+          <div className="xl:col-span-8 rounded-3xl border border-[#DCE6F2] bg-white p-4 sm:p-6 space-y-4 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base sm:text-lg font-black text-[#0F243E]">My seniors</h2>
               <button
@@ -682,8 +684,8 @@ export function CaregiverDashboard({
             )}
           </div>
 
-          {/* Today's Tasks & Upcoming Appointments */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Right Column: Today's Tasks & Upcoming Appointments */}
+          <div className="xl:col-span-4 space-y-4">
             <div className="rounded-3xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-black text-[#064E3B]">Today&apos;s tasks</h2>
@@ -739,6 +741,7 @@ export function CaregiverDashboard({
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}
