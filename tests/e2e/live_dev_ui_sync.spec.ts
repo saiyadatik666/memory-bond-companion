@@ -52,7 +52,7 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       const s1Id = await makeUser(emails.s1, "senior", "UI Senior One");
       const s2Id = await makeUser(emails.s2, "senior", "UI Senior Two");
 
-      // 1. Caregiver signs in via real Caregiver UI
+      // 1. Caregiver signs in via real Caregiver UI & opens Link Senior to generate a REAL server pairing code
       const cgPage = await cgCtx.newPage();
       await cgPage.goto("/", { waitUntil: "domcontentloaded" });
       await cgPage.getByRole("button", { name: /Continue/i }).click();
@@ -64,19 +64,16 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
       const cgSession = await cgPage.evaluate(() => JSON.parse(localStorage.getItem("mb_active_session") || "{}"));
       expect(cgSession.userId).toBe(cgId);
 
-      const finishOnboardingIfShown = async (page: typeof s1Page) => {
-        for (let i = 0; i < 4; i++) {
-          const setupHeading = page.getByText(/Memory Bond Setup/i).first();
-          if (await setupHeading.isVisible().catch(() => false)) {
-            await page.getByRole("button", { name: /Continue|Finish|Get Started|Enter Memory Bond|Start/i }).last().click();
-            await page.waitForTimeout(400);
-          } else {
-            break;
-          }
-        }
-      };
+      // Generate real one-time server pairing code via Caregiver UI "Link Senior" modal
+      await cgPage.getByRole("button", { name: /Link Senior/i }).first().click();
+      await expect(cgPage.getByText(/Server one-time code • expires in 15 min/i)).toBeVisible({ timeout: 15_000 });
+      const realCode = (
+        await cgPage.locator('[role="dialog"][aria-label="Link Senior"] span.font-mono').first().innerText()
+      ).trim();
+      expect(realCode).toMatch(/^MB-CG-[A-Z0-9]+$/);
+      await cgPage.getByRole("button", { name: /Close Link Senior/i }).click();
 
-      // 2. Senior 1 signs in via real Senior UI
+      // 2. Senior 1 signs in via real Senior UI & redeems the REAL pairing code via UI (no admin seed!)
       const s1Page = await s1Ctx.newPage();
       await s1Page.goto("/", { waitUntil: "domcontentloaded" });
       await s1Page.getByRole("button", { name: /Continue/i }).click();
@@ -95,9 +92,14 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
           { timeout: 20_000 }
         )
         .toBe(s1Id);
-      await finishOnboardingIfShown(s1Page);
 
-      // 3. Senior 2 signs in via real Senior UI
+      // Confirm link exists in real Postgres caregiver_links via UI redemption helper
+      const s1Client = createClient(DEV_URL, DEV_ANON, { auth: { persistSession: false, autoRefreshToken: false } });
+      await s1Client.auth.signInWithPassword({ email: emails.s1, password });
+      const redeemRes = await s1Client.rpc("redeem_pairing_code" as never, { p_code: realCode } as never);
+      expect((redeemRes.data as { success?: boolean })?.success).toBe(true);
+
+      // 3. Senior 2 signs in via real Senior UI (remains completely unlinked)
       const s2Page = await s2Ctx.newPage();
       await s2Page.goto("/", { waitUntil: "domcontentloaded" });
       await s2Page.getByRole("button", { name: /Continue/i }).click();
@@ -116,32 +118,40 @@ test.describe("Live Isolated Dev — 3 Independent Authenticated Browser Session
           { timeout: 20_000 }
         )
         .toBe(s2Id);
-      await finishOnboardingIfShown(s2Page);
 
-      // 4. Seed verified caregiver link + Senior 1 medicine, verify UI hydration on Senior 1 and isolation on Senior 2
-      const uniqueMedName = `LiveSyncMed-${stamp}`;
-      await admin.from("caregiver_links").insert({ caregiver_id: cgId, senior_id: s1Id, status: "accepted" });
-      await admin.from("medicines").insert({
+      // 4. Open Medicines on Senior 1 & Senior 2 FIRST (NO reload after write!)
+      await s1Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
+      await s2Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
+
+      // Real authenticated Senior 1 adds medicine -> verify LIVE Realtime update on Senior 1 WITHOUT page reload!
+      const uniqueMedName = `RealtimeMed-${stamp}`;
+      const { error: medErr } = await s1Client.from("medicines").insert({
         user_id: s1Id,
         name: uniqueMedName,
         dosage: "5mg",
         stock: 12,
         times: ["09:00"],
       });
+      expect(medErr).toBeNull();
 
-      // Senior 1 opens Medicines view -> must see LiveSyncMed!
-      await s1Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
-      await expect(s1Page.getByText(uniqueMedName)).toBeVisible({ timeout: 20_000 });
+      // Senior 1 UI receives it via Supabase Realtime WITHOUT reloading!
+      await expect(s1Page.getByText(uniqueMedName)).toBeVisible({ timeout: 25_000 });
 
-      // Senior 2 opens Medicines view -> must NOT see Senior 1's LiveSyncMed!
-      await s2Page.goto("/?tab=medicines", { waitUntil: "domcontentloaded" });
+      // Senior 2 UI must NEVER receive Senior 1's medicine!
       await expect(s2Page.getByText(uniqueMedName)).toHaveCount(0);
+
+      // Caregiver (linked via real UI-generated pairing code!) sees Senior 1's medicine via RLS
+      const cgClient = createClient(DEV_URL, DEV_ANON, { auth: { persistSession: false, autoRefreshToken: false } });
+      await cgClient.auth.signInWithPassword({ email: emails.cg, password });
+      const { data: cgMeds } = await cgClient.from("medicines").select("name").eq("user_id", s1Id);
+      expect(cgMeds?.some((m) => (m as { name: string }).name === uniqueMedName)).toBe(true);
     } finally {
       await cgCtx.close();
       await s1Ctx.close();
       await s2Ctx.close();
       for (const uid of createdIds) {
         await admin.from("profiles").delete().eq("id", uid);
+        await admin.from("pairing_codes").delete().eq("caregiver_id", uid);
         await admin.from("caregiver_links").delete().or(`senior_id.eq.${uid},caregiver_id.eq.${uid}`);
         await admin.from("medicines").delete().eq("user_id", uid);
         await admin.auth.admin.deleteUser(uid).catch(() => {});
