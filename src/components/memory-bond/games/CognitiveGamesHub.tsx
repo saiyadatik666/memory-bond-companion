@@ -685,7 +685,7 @@ export function CognitiveGamesHub({
               }}
               className="gap-2 text-foreground font-bold text-base hover:bg-secondary/60 rounded-2xl"
             >
-              <ArrowLeft className="h-5 w-5" /> {t("back") || "Back to All 10 Games"}
+              <ArrowLeft className="h-5 w-5" /> {t("back") || "Back to All 12 Games"}
             </Button>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1153,7 +1153,7 @@ export function CognitiveGamesHub({
                         }}
                         className="rounded-2xl font-bold text-sm h-12 px-5 gap-2 text-muted-foreground hover:text-foreground"
                       >
-                        <ArrowLeft className="h-4 w-4" /> All 10 Games
+                        <ArrowLeft className="h-4 w-4" /> All 12 Games
                       </Button>
                     </div>
                   )}
@@ -1172,7 +1172,7 @@ export function CognitiveGamesHub({
           )}
         </div>
       ) : (
-        /* ALL 10 GAMES HUB VIEW */
+        /* ALL 12 GAMES HUB VIEW */
         <div className="space-y-6">
           {/* Header & Stats Banner */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-br from-sky-50/80 via-white to-white dark:from-card dark:via-card dark:to-card border border-sky-100 dark:border-border p-6 shadow-xs">
@@ -1181,7 +1181,7 @@ export function CognitiveGamesHub({
                 <Gamepad2 className="h-8 w-8 text-primary" /> Cognitive Gaming Center
               </h2>
               <p className="text-muted-foreground mt-1 text-base">
-                10 gentle, senior-friendly exercises with no stressful timers and continuous adaptive progression.
+                12 gentle, senior-friendly exercises with no stressful timers and continuous adaptive progression.
               </p>
             </div>
             <div className="flex items-center gap-3">

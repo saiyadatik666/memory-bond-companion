@@ -18,6 +18,7 @@ import {
   STATUTORY_WELLNESS_DISCLAIMER,
 } from "./cognitiveCareEngine";
 import { getActiveSession } from "./authGuards";
+import { createIsolatedEmptyProfileFields, persistSosEventToCloud, type CloudSyncState } from "./supabaseSyncService";
 import {
   readPairingChannel,
   writePairingChannel,
@@ -133,6 +134,8 @@ export interface Medicine {
   visual_cue?: string;
   created_at?: string;
   updated_at?: string;
+  senior_id?: string;
+  senior_name?: string;
 }
 
 export interface VoicePostcard {
@@ -286,6 +289,8 @@ export interface Reminder {
   createdAt?: string;
   source?: "voice" | "text" | "manual" | "caregiver";
   timezone?: string;
+  senior_id?: string;
+  senior_name?: string;
 }
 
 export interface Appointment {
@@ -298,6 +303,8 @@ export interface Appointment {
   notes: string;
   status?: "scheduled" | "completed" | "cancelled";
   completed_at?: string;
+  senior_id?: string;
+  senior_name?: string;
 }
 
 export interface DailyRoutine {
@@ -389,6 +396,7 @@ export interface GameSession {
   level?: number;
   cycle_number?: number;
   created_at: string;
+  senior_id?: string;
 }
 
 export interface SocialPost {
@@ -567,35 +575,65 @@ export interface CaregiverAlertItem {
   severity: "red" | "yellow" | "blue";
   timestamp: string;
   resolved: boolean;
+  senior_id?: string;
+  senior_name?: string;
 }
 
 export const DEMO_ALERTS: CaregiverAlertItem[] = [
   {
-    id: "alert-med-1",
+    id: "alert-med-barman",
     category: "medicine",
     title: "Morning Medicine Not Confirmed",
-    message: "Morning medicine (Metformin 500mg, 10:00 AM) has not been confirmed.",
+    message: "Meena Barman has 2 missed morning doses scheduled today.",
     severity: "red",
-    timestamp: "10:15 AM Today",
+    timestamp: "09:15 AM Today",
     resolved: false,
+    senior_id: "senior-barman",
+    senior_name: "Meena Barman",
   },
   {
-    id: "alert-act-1",
+    id: "alert-act-barman",
     category: "activity",
-    title: "Today's Cognitive Activity Pending",
-    message: "Today's recommended 5-minute memory activity has not been completed.",
-    severity: "yellow",
-    timestamp: "09:00 AM Today",
+    title: "Extended Morning Inactivity",
+    message: "Meena Barman has not completed morning check-in routines.",
+    severity: "red",
+    timestamp: "10:00 AM Today",
     resolved: false,
+    senior_id: "senior-barman",
+    senior_name: "Meena Barman",
+  },
+  {
+    id: "alert-med-biren",
+    category: "medicine",
+    title: "Evening Donepezil Unconfirmed",
+    message: "Biren Gogoi's scheduled evening Donepezil dose was not confirmed.",
+    severity: "yellow",
+    timestamp: "Yesterday 8:30 PM",
+    resolved: false,
+    senior_id: "senior-biren",
+    senior_name: "Biren Gogoi",
+  },
+  {
+    id: "alert-med-1",
+    category: "medicine",
+    title: "Morning Medicine Scheduled",
+    message: "Meena Patel's morning medicine (Amlodipine 5mg) is scheduled for confirmation.",
+    severity: "blue",
+    timestamp: "08:30 AM Today",
+    resolved: false,
+    senior_id: "senior-meena",
+    senior_name: "Meena Patel",
   },
   {
     id: "alert-app-1",
     category: "appointment",
-    title: "Doctor Appointment Tomorrow",
-    message: "General Health Checkup with Dr. Sharma tomorrow at 4:00 PM.",
+    title: "Doctor Appointment Upcoming",
+    message: "Meena Patel has a Neurological Review with Dr. Nilotpal Dutta at 10:30 AM.",
     severity: "blue",
-    timestamp: "Tomorrow 4:00 PM",
+    timestamp: "In 3 days",
     resolved: false,
+    senior_id: "senior-meena",
+    senior_name: "Meena Patel",
   },
 ];
 
@@ -961,12 +999,15 @@ export const DEMO_ROUTINES: DailyRoutine[] = [
 ];
 
 export const DEMO_REMINDERS: Reminder[] = [
-  { id: "rem-1", title: "Drink warm water with lemon", type: "hydration", time: "07:15", date: null, repeat: "daily", notes: "Keeps digestion active", active: true, last_done: getTodayDateString() },
-  { id: "rem-2", title: "Take Amlodipine 5mg", type: "medicine", time: "08:30", date: null, repeat: "daily", notes: "After morning toast", active: true, last_done: getTodayDateString() },
-  { id: "rem-3", title: "Play 1 Memory Card Match game", type: "routine", time: "10:30", date: null, repeat: "daily", notes: "Keeps focus sharp", active: true },
-  { id: "rem-4", title: "Gentle 20-minute evening walk", type: "walking", time: "16:30", date: null, repeat: "daily", notes: "In balcony or apartment garden", active: true },
-  { id: "rem-5", title: "Pick up fresh ginger & tea from colony market", type: "shopping", time: "17:00", date: null, repeat: "none", notes: "From colony market", active: true },
-  { id: "rem-6", title: "Take Donepezil 5mg", type: "medicine", time: "20:30", date: null, repeat: "daily", notes: "Before sleep", active: true },
+  { id: "rem-1", title: "Drink warm water with lemon", type: "hydration", time: "07:15", date: null, repeat: "daily", notes: "Keeps digestion active", active: true, last_done: getTodayDateString(), senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-2", title: "Take Amlodipine 5mg", type: "medicine", time: "08:30", date: null, repeat: "daily", notes: "After morning toast", active: true, last_done: getTodayDateString(), senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-3", title: "Play 1 Memory Card Match game", type: "routine", time: "10:30", date: null, repeat: "daily", notes: "Keeps focus sharp", active: true, senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-4", title: "Gentle 20-minute evening walk", type: "walking", time: "16:30", date: null, repeat: "daily", notes: "In balcony or apartment garden", active: true, senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-5", title: "Pick up fresh ginger & tea from colony market", type: "shopping", time: "17:00", date: null, repeat: "none", notes: "From colony market", active: true, senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-6", title: "Take Donepezil 5mg", type: "medicine", time: "20:30", date: null, repeat: "daily", notes: "Before sleep", active: true, senior_id: "senior-meena", senior_name: "Meena Patel" },
+  { id: "rem-biren-1", title: "Biren Gogoi — Evening Donepezil check", type: "medicine", time: "20:00", date: null, repeat: "daily", notes: "Confirm evening dose with family", active: true, senior_id: "senior-biren", senior_name: "Biren Gogoi" },
+  { id: "rem-barman-1", title: "Meena Barman — Morning hydration check", type: "hydration", time: "08:00", date: null, repeat: "daily", notes: "Priority check-in call", active: true, senior_id: "senior-barman", senior_name: "Meena Barman" },
+  { id: "rem-tashi-1", title: "Tashi Namgyal — Morning stretch routine", type: "walking", time: "07:30", date: null, repeat: "daily", notes: "Gentle breathing & movement", active: true, last_done: getTodayDateString(), senior_id: "senior-tashi", senior_name: "Tashi Namgyal" },
 ];
 
 export const DEMO_APPOINTMENTS: Appointment[] = [
@@ -978,6 +1019,8 @@ export const DEMO_APPOINTMENTS: Appointment[] = [
     time: "10:30",
     location: "Guwahati Neurological Clinic, Room 204, GS Road",
     notes: "Bring previous prescription, blood reports, and 2-week memory log.",
+    senior_id: "senior-meena",
+    senior_name: "Meena Patel",
   },
   {
     id: "app-2",
@@ -987,6 +1030,30 @@ export const DEMO_APPOINTMENTS: Appointment[] = [
     time: "08:00",
     location: "Apollo Diagnostics Center, Silpukhuri",
     notes: "Fasting required from 10 PM night before. Water is allowed.",
+    senior_id: "senior-meena",
+    senior_name: "Meena Patel",
+  },
+  {
+    id: "app-biren-1",
+    title: "Biren Gogoi — Routine Checkup",
+    kind: "doctor",
+    date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    time: "11:00",
+    location: "Assam Care Clinic, Jorhat",
+    notes: "Follow-up on evening medicine routine.",
+    senior_id: "senior-biren",
+    senior_name: "Biren Gogoi",
+  },
+  {
+    id: "app-barman-1",
+    title: "Meena Barman — Wellness Follow-Up",
+    kind: "hospital",
+    date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+    time: "09:30",
+    location: "Shillong Civil Hospital",
+    notes: "Review recent inactivity alert with family.",
+    senior_id: "senior-barman",
+    senior_name: "Meena Barman",
   },
 ];
 
@@ -1523,20 +1590,18 @@ export function useMemoryBondStore() {
   const [isSyncing] = useState<boolean>(false);
   const [offlineModeForced, setOfflineModeForced] = useState<boolean>(false);
 
-  // Active Profile & Role
+  // Active Profile & Role (strictly isolated — real accounts NEVER inherit DEMO_PROFILE!)
   const [profile, setProfile] = useState<Profile>(() => {
     const session = typeof window !== "undefined" ? getActiveSession() : null;
     const isDemo = isDemoUserId(session?.userId);
     let base: Profile = isDemo
       ? DEMO_PROFILE
-      : {
-          ...DEMO_PROFILE,
-          id: session?.userId || "user",
-          full_name: session?.fullName || "Caregiver",
+      : (createIsolatedEmptyProfileFields({
+          userId: session?.userId || "user",
           role: session?.role || "caregiver",
-          phone: "",
-          home_address: "",
-        };
+          fullName: session?.fullName,
+          language: typeof window !== "undefined" ? localStorage.getItem("mb_language") || "en" : "en",
+        }) as unknown as Profile);
     try {
       const saved = localStorage.getItem(getKey("profile"));
       if (saved) base = JSON.parse(saved);
@@ -1546,6 +1611,7 @@ export function useMemoryBondStore() {
     if (session?.role) {
       base = {
         ...base,
+        id: session.userId,
         role: session.role,
         full_name: session.fullName || base.full_name,
       };
@@ -1702,6 +1768,22 @@ export function useMemoryBondStore() {
   const [assignedSeniors, setAssignedSeniors] = useState<AssignedSenior[]>(() =>
     loadScopedInitial<AssignedSenior[]>("assigned_seniors", DEMO_ASSIGNED_SENIORS, [])
   );
+
+  // Persistent Selected Senior ID (preserved across Home Open, Review, profile tabs, Analytics)
+  const [selectedSeniorId, setSelectedSeniorIdState] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(getKey("selected_senior_id"));
+      if (saved) return saved;
+    } catch {}
+    return "";
+  });
+
+  const setSelectedSeniorId = useCallback((id: string) => {
+    setSelectedSeniorIdState(id);
+    try {
+      localStorage.setItem(getKey("selected_senior_id"), id);
+    } catch {}
+  }, []);
 
   // Sync Timestamp & Status (SIH 2026 Section 26)
   const [lastSyncTime, setLastSyncTime] = useState<string>("Just now");
@@ -2433,7 +2515,7 @@ export function useMemoryBondStore() {
     });
   }, [enqueueOfflineAction, gameSessions]);
 
-  // SOS Trigger
+  // SOS Trigger (never fabricates coordinates or forces demo: true on real accounts)
   const triggerSos = useCallback(
     (params?: {
       latitude: number | null;
@@ -2441,24 +2523,41 @@ export function useMemoryBondStore() {
       status: "granted" | "denied" | "unavailable" | "simulated";
       emergencyDescription?: string;
     }) => {
+      const demoAccount = isDemoUserId();
+      const emergencyNames = contacts.filter((c) => c.is_emergency).map((c) => c.name);
+      const notifiedLabel =
+        emergencyNames.length > 0
+          ? emergencyNames.join(", ")
+          : "No verified emergency contacts configured";
+
       const newEvent: SosEvent = {
         id: `sos-${Date.now()}`,
-        latitude: params?.latitude ?? 26.1822, // Guwahati coordinates as realistic default
-        longitude: params?.longitude ?? 91.7617,
-        location_status: params?.status ?? "simulated",
-        notified: contacts.filter((c) => c.is_emergency).map((c) => c.name).join(", ") || "All Emergency Contacts",
+        latitude: params?.latitude ?? null,
+        longitude: params?.longitude ?? null,
+        location_status: params?.status ?? "unavailable",
+        notified: notifiedLabel,
         emergency_description: params?.emergencyDescription,
-        demo: true,
+        demo: demoAccount,
         created_at: new Date().toISOString(),
       };
 
       setSosEvents((prev) => [newEvent, ...prev]);
 
+      // Persist real non-demo SOS events to Supabase when authenticated
+      if (!demoAccount) {
+        void persistSosEventToCloud({
+          latitude: newEvent.latitude,
+          longitude: newEvent.longitude,
+          locationStatus: newEvent.location_status,
+          notified: newEvent.notified,
+        });
+      }
+
       const sosNotif: AppNotification = {
         id: `sos-alert-${Date.now()}`,
         category: "sos",
-        title: "EMERGENCY SOS ALERT ACTIVATED",
-        body: `Senior ${profile.full_name} triggered an SOS. Details: ${params?.emergencyDescription || "Assistance requested"}. Notified: ${newEvent.notified}.`,
+        title: demoAccount ? "DEMO SOS SIMULATION (No Live Alert Sent)" : "EMERGENCY SOS ALERT RECORDED",
+        body: `${profile.full_name} triggered an SOS (${newEvent.location_status}). Details: ${params?.emergencyDescription || "Assistance requested"}. Recipients: ${newEvent.notified}.`,
         read: false,
         created_at: new Date().toISOString(),
       };
@@ -3351,10 +3450,17 @@ export function useMemoryBondStore() {
 
     // Multi-Senior Monitoring for Caregivers & Healthcare Workers (SIH 2026 Section 16 & 19)
     assignedSeniors,
+    selectedSeniorId,
+    setSelectedSeniorId,
 
-    // Sync Status & Timestamp (SIH 2026 Section 26)
+    // Sync Status & Timestamp (honest: never claims cloud sync when local/demo only)
     lastSyncTime,
     syncStatus,
+    cloudSyncState: (isDemoUserId()
+      ? "demo"
+      : offlineModeForced || !isOnline
+        ? "offline"
+        : "local_only") as CloudSyncState,
 
     // Senior / Easy Mode
     toggleEasyMode,
@@ -3407,17 +3513,15 @@ export function useMemoryBondStore() {
         const session = getActiveSession();
         const isDemo = isDemoUserId(session?.userId);
 
-        // Reload Profile
+        // Reload Profile (strictly isolated — real accounts NEVER inherit DEMO_PROFILE!)
         let baseProf: Profile = isDemo
           ? DEMO_PROFILE
-          : {
-              ...DEMO_PROFILE,
-              id: session?.userId || "user",
-              full_name: session?.fullName || "Caregiver",
+          : (createIsolatedEmptyProfileFields({
+              userId: session?.userId || "user",
               role: session?.role || "caregiver",
-              phone: "",
-              home_address: "",
-            };
+              fullName: session?.fullName,
+              language: typeof window !== "undefined" ? localStorage.getItem("mb_language") || "en" : "en",
+            }) as unknown as Profile);
         const savedProf = localStorage.getItem(getKey("profile"));
         if (savedProf) {
           try {

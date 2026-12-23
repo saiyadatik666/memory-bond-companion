@@ -45,7 +45,14 @@ import { CaregiverPhotoVerifyCard } from "./caregiver/CaregiverPhotoVerifyCard";
 import { DoctorVisitSummaryModal } from "./DoctorVisitSummaryModal";
 import { generateSecurePairingToken } from "@/lib/caregiverPairing.functions";
 import { getActiveSession } from "@/lib/authGuards";
-import { getSeniorScopedSummary, sortSeniorsByUrgency } from "@/lib/careLogic";
+import {
+  computeAllSeniorsWorkload,
+  computeFilteredTrendPoints,
+  filterBySenior,
+  getSeniorScopedSummary,
+  sortSeniorsByUrgency,
+  validateCustomDateRange,
+} from "@/lib/careLogic";
 import { motion } from "motion/react";
 
 export type CaregiverSection = "caregiver" | "seniors" | "tasks" | "alerts" | "analytics";
@@ -117,22 +124,30 @@ export function CaregiverDashboard({
   // Analytics state
   const [analyticsScope, setAnalyticsScope] = useState<"selected" | "all">("selected");
   const [analyticsPeriod, setAnalyticsPeriod] = useState<"today" | "7d" | "30d" | "custom">("7d");
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 13);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [chartCategory, setChartCategory] = useState<"overall" | "memory" | "attention" | "pattern">("overall");
 
-  // Selected Senior (sorted by urgency so urgent seniors appear first)
+  // Selected Senior (sorted by urgency, persisted in store across routes/tabs!)
   const assignedSeniors = useMemo(
     () => sortSeniorsByUrgency(store.assignedSeniors || []),
     [store.assignedSeniors]
   );
-  const [selectedSeniorId, setSelectedSeniorId] = useState<string>(() => assignedSeniors[0]?.id || "");
+  const selectedSeniorId = store.selectedSeniorId || assignedSeniors[0]?.id || "";
+  const setSelectedSeniorId = store.setSelectedSeniorId;
 
   useEffect(() => {
     if (assignedSeniors.length > 0 && !assignedSeniors.some((s) => s.id === selectedSeniorId)) {
       setSelectedSeniorId(assignedSeniors[0]!.id);
     }
-  }, [assignedSeniors, selectedSeniorId]);
+  }, [assignedSeniors, selectedSeniorId, setSelectedSeniorId]);
 
   const activeSenior = assignedSeniors.find((s) => s.id === selectedSeniorId) || assignedSeniors[0] || null;
+  const isPrimarySenior = !activeSenior || activeSenior.id === "senior-meena" || activeSenior.id.startsWith("senior_linked_");
   const hasConnectedSenior = assignedSeniors.length > 0;
 
   const refreshPairingToken = useCallback(async () => {
@@ -218,8 +233,26 @@ export function CaregiverDashboard({
     setSelectedSeniorId(assignedSeniors[nextIdx]!.id);
   };
 
+  // Strictly scoped tasks, appointments, alerts, and sessions for the selected senior
+  const scopedReminders = useMemo(
+    () => filterBySenior(store.reminders || [], activeSenior?.id, { isPrimarySenior }),
+    [store.reminders, activeSenior?.id, isPrimarySenior]
+  );
+  const scopedAppointments = useMemo(
+    () => filterBySenior(store.appointments || [], activeSenior?.id, { isPrimarySenior }),
+    [store.appointments, activeSenior?.id, isPrimarySenior]
+  );
+  const scopedAlerts = useMemo(
+    () => filterBySenior(store.alerts || [], activeSenior?.id, { isPrimarySenior }),
+    [store.alerts, activeSenior?.id, isPrimarySenior]
+  );
+  const scopedSessions = useMemo(
+    () => filterBySenior(store.gameSessions || [], activeSenior?.id, { isPrimarySenior }),
+    [store.gameSessions, activeSenior?.id, isPrimarySenior]
+  );
+
   // Explicit Send Reminder with recipient confirmation
-  const handleSendQuickReminder = (recipientName: string) => {
+  const handleSendQuickReminder = (recipientName: string, recipientId?: string) => {
     store.addReminder({
       title: `Gentle check-in reminder for ${recipientName}`,
       type: "routine",
@@ -228,14 +261,16 @@ export function CaregiverDashboard({
       repeat: "none",
       notes: `Sent by caregiver to ${recipientName}`,
       active: true,
+      senior_id: recipientId || activeSenior?.id,
+      senior_name: recipientName,
     });
     setReminderFeedback(`Reminder queued for ${recipientName}.`);
     setTimeout(() => setReminderFeedback(null), 3500);
   };
 
-  // Tasks Manager helpers
+  // Tasks Manager helpers (scoped to active senior)
   const nowHHMM = new Date().toTimeString().slice(0, 5);
-  const filteredTasks = (store.reminders || []).filter((task) => {
+  const filteredTasks = scopedReminders.filter((task) => {
     const doneToday = task.last_done === todayStr;
     if (taskFilter === "completed") return doneToday;
     if (taskFilter === "overdue") return !doneToday && Boolean(task.time) && task.time < nowHHMM;
@@ -259,6 +294,8 @@ export function CaregiverDashboard({
       repeat: newTaskRepeat,
       notes: activeSenior ? `For ${activeSenior.name}` : "Caregiver task",
       active: true,
+      senior_id: activeSenior?.id,
+      senior_name: activeSenior?.name,
     });
     setNewTaskTitle("");
   };
@@ -302,12 +339,53 @@ export function CaregiverDashboard({
     store.updateProfile({ caregiver_alerts: updated });
   };
 
-  // Analytics period trend data
+  // Analytics totals & period trend data (real per-senior or aggregated All Seniors)
+  const allSeniorsTotals = useMemo(
+    () => computeAllSeniorsWorkload(assignedSeniors),
+    [assignedSeniors]
+  );
+
+  const customDateValidation = useMemo(
+    () =>
+      analyticsPeriod === "custom"
+        ? validateCustomDateRange(customStartDate, customEndDate)
+        : { valid: true },
+    [analyticsPeriod, customStartDate, customEndDate]
+  );
+
   const periodTrendPoints = useMemo(() => {
-    const trendTab = analyticsPeriod === "today" ? "daily" : analyticsPeriod === "30d" ? "monthly" : "weekly";
-    const base = typeof store.getCognitiveTrends === "function" ? store.getCognitiveTrends(trendTab) : [];
-    return base;
-  }, [analyticsPeriod, store]);
+    const sourceSessions = analyticsScope === "all" ? store.gameSessions || [] : scopedSessions;
+    return computeFilteredTrendPoints(
+      sourceSessions,
+      analyticsPeriod,
+      customStartDate,
+      customEndDate
+    );
+  }, [analyticsScope, analyticsPeriod, customStartDate, customEndDate, scopedSessions, store.gameSessions]);
+
+  const activeAnalyticsMetrics = useMemo(() => {
+    if (analyticsScope === "all") {
+      return {
+        medicineTaken: allSeniorsTotals.medicineTaken,
+        medicineTotal: allSeniorsTotals.medicineTotal,
+        hydrationGlasses: allSeniorsTotals.hydrationGlasses,
+        hydrationTarget: allSeniorsTotals.hydrationTarget,
+        routinesDone: allSeniorsTotals.routinesDone,
+        routinesTotal: allSeniorsTotals.routinesTotal,
+        cognitiveScore: allSeniorsTotals.avgCognitiveScore,
+      };
+    }
+    return scopedMetrics;
+  }, [analyticsScope, allSeniorsTotals, scopedMetrics]);
+
+  const analyticsMedPct =
+    activeAnalyticsMetrics.medicineTotal > 0
+      ? Math.min(100, Math.round((activeAnalyticsMetrics.medicineTaken / activeAnalyticsMetrics.medicineTotal) * 100))
+      : 0;
+  const analyticsWaterPct =
+    activeAnalyticsMetrics.hydrationTarget > 0
+      ? Math.min(100, Math.round((activeAnalyticsMetrics.hydrationGlasses / activeAnalyticsMetrics.hydrationTarget) * 100))
+      : 0;
 
   if (isMonthlySummaryOpen) {
     return (
@@ -690,18 +768,20 @@ export function CaregiverDashboard({
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-black text-[#064E3B]">Today&apos;s tasks</h2>
                 <button type="button" onClick={() => onNavigate("tasks")} className="text-xs font-black text-[#047857] hover:underline cursor-pointer">
-                  Manage ({store.reminders.length})
+                  Manage ({scopedReminders.length})
                 </button>
               </div>
-              {store.reminders.length === 0 ? (
-                <p className="text-xs font-semibold text-[#047857]">No tasks scheduled yet.</p>
+              {scopedReminders.length === 0 ? (
+                <p className="text-xs font-semibold text-[#047857]">No tasks scheduled for {activeSenior?.name || "selected senior"} yet.</p>
               ) : (
                 <div className="space-y-2">
-                  {store.reminders.slice(0, 3).map((r) => (
+                  {scopedReminders.slice(0, 3).map((r) => (
                     <div key={r.id} className="rounded-xl bg-white border border-[#D1FAE5] px-3 py-2.5 flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-bold text-[#0F243E] truncate">{r.title}</div>
-                        <div className="text-[11px] font-semibold text-[#047857]">{r.time} • {r.type}</div>
+                        <div className="text-[11px] font-semibold text-[#047857]">
+                          {r.senior_name ? `${r.senior_name} • ` : ""}{r.time} • {r.type}
+                        </div>
                       </div>
                       <Button
                         type="button"
@@ -722,18 +802,20 @@ export function CaregiverDashboard({
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-black text-[#0C4A6E]">Upcoming appointments</h2>
                 <button type="button" onClick={() => onNavigate("appointments")} className="text-xs font-black text-[#0369A1] hover:underline cursor-pointer">
-                  View all ({store.appointments.length})
+                  View all ({scopedAppointments.length})
                 </button>
               </div>
-              {store.appointments.length === 0 ? (
-                <p className="text-xs font-semibold text-[#0369A1]">No appointments scheduled yet.</p>
+              {scopedAppointments.length === 0 ? (
+                <p className="text-xs font-semibold text-[#0369A1]">No appointments scheduled for {activeSenior?.name || "selected senior"} yet.</p>
               ) : (
                 <div className="space-y-2">
-                  {store.appointments.slice(0, 3).map((ap) => (
+                  {scopedAppointments.slice(0, 3).map((ap) => (
                     <div key={ap.id} className="rounded-xl bg-white border border-[#BAE6FD] px-3 py-2.5 flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-bold text-[#0F243E] truncate">{ap.title}</div>
-                        <div className="text-[11px] font-semibold text-[#0369A1]">{ap.date} • {ap.time}</div>
+                        <div className="text-[11px] font-semibold text-[#0369A1]">
+                          {ap.senior_name ? `${ap.senior_name} • ` : ""}{ap.date} • {ap.time}
+                        </div>
                       </div>
                       <span className="text-[11px] font-black text-[#0369A1] shrink-0">{ap.location || "Clinic"}</span>
                     </div>
@@ -1181,7 +1263,7 @@ export function CaregiverDashboard({
             </div>
 
             <div className="space-y-2.5">
-              {store.alerts
+              {scopedAlerts
                 .filter((a) =>
                   alertCategoryFilter === "resolved"
                     ? a.resolved
@@ -1205,6 +1287,11 @@ export function CaregiverDashboard({
                         <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-full bg-white border border-[#E2EAF5]">
                           {alt.category}
                         </span>
+                        {(alt.senior_name || activeSenior?.name) && (
+                          <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-[#EBF3FC] text-[#1E6FD9]">
+                            {alt.senior_name || activeSenior?.name}
+                          </span>
+                        )}
                         <span className="text-sm font-black text-[#0F243E]">{alt.title}</span>
                         <span className="text-[11px] text-[#64748B]">{alt.timestamp}</span>
                       </div>
@@ -1217,7 +1304,7 @@ export function CaregiverDashboard({
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => handleSendQuickReminder(activeSenior?.name || "Senior")}
+                            onClick={() => handleSendQuickReminder(alt.senior_name || activeSenior?.name || "Senior", alt.senior_id || activeSenior?.id)}
                             className="h-9 rounded-xl text-xs font-bold cursor-pointer bg-white"
                           >
                             Send reminder
@@ -1236,7 +1323,7 @@ export function CaregiverDashboard({
                   </div>
                 ))}
 
-              {store.alerts.filter((a) =>
+              {scopedAlerts.filter((a) =>
                 alertCategoryFilter === "resolved"
                   ? a.resolved
                   : alertCategoryFilter === "all"
@@ -1244,7 +1331,7 @@ export function CaregiverDashboard({
                     : !a.resolved && a.category === alertCategoryFilter
               ).length === 0 && (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs font-bold text-[#5B728D]">
-                  No alerts in this filter.
+                  No alerts in this filter for {activeSenior?.name || "selected senior"}.
                 </div>
               )}
             </div>
@@ -1289,28 +1376,65 @@ export function CaregiverDashboard({
             </div>
 
             {/* Period Selector: Today | 7 days | 30 days | Custom */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {(
-                [
-                  { id: "today", label: "Today" },
-                  { id: "7d", label: "7 days" },
-                  { id: "30d", label: "30 days" },
-                  { id: "custom", label: "Custom" },
-                ] as const
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setAnalyticsPeriod(p.id)}
-                  className={`h-10 px-4 rounded-xl text-xs font-black whitespace-nowrap cursor-pointer ${
-                    analyticsPeriod === p.id
-                      ? "bg-[#1E6FD9] text-white"
-                      : "bg-[#F8FAFC] border border-[#DCE6F2] text-[#486581]"
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: "today", label: "Today" },
+                    { id: "7d", label: "7 days" },
+                    { id: "30d", label: "30 days" },
+                    { id: "custom", label: "Custom" },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setAnalyticsPeriod(p.id)}
+                    className={`h-10 px-4 rounded-xl text-xs font-black whitespace-nowrap cursor-pointer ${
+                      analyticsPeriod === p.id
+                        ? "bg-[#1E6FD9] text-white"
+                        : "bg-[#F8FAFC] border border-[#DCE6F2] text-[#486581]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              {analyticsPeriod === "custom" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF]/60 p-3.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="analytics-start-date" className="text-xs font-black text-[#0F243E]">
+                      Start date
+                    </Label>
+                    <Input
+                      id="analytics-start-date"
+                      type="date"
+                      value={customStartDate}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="h-10 rounded-xl bg-white text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="analytics-end-date" className="text-xs font-black text-[#0F243E]">
+                      End date
+                    </Label>
+                    <Input
+                      id="analytics-end-date"
+                      type="date"
+                      value={customEndDate}
+                      min={customStartDate}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="h-10 rounded-xl bg-white text-sm"
+                    />
+                  </div>
+                  {!customDateValidation.valid && (
+                    <p role="alert" className="sm:col-span-2 text-xs font-bold text-[#DC2626]">
+                      {customDateValidation.error}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Cognitive Engagement Card */}
@@ -1374,25 +1498,25 @@ export function CaregiverDashboard({
               )}
             </div>
 
-            {/* Scoped Progress Bars matching screenshot 03 */}
+            {/* Scoped Progress Bars matching screenshot 03 (All Seniors totals or Selected Senior) */}
             <div className="space-y-3">
               <div className="rounded-2xl border border-[#E2EAF5] bg-[#F8FAFC] p-4 space-y-2">
                 <div className="flex items-center justify-between text-sm font-black text-[#0F243E]">
                   <span className="flex items-center gap-2"><Pill className="h-4 w-4 text-[#1E6FD9]" /> Medicine confirmation</span>
-                  <span>{scopedMetrics.medicineTaken}/{scopedMetrics.medicineTotal}</span>
+                  <span>{activeAnalyticsMetrics.medicineTaken}/{activeAnalyticsMetrics.medicineTotal}</span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-[#E2EAF5] overflow-hidden">
-                  <div className="h-full bg-[#1E6FD9] rounded-full" style={{ width: `${medPct}%` }} />
+                  <div className="h-full bg-[#1E6FD9] rounded-full" style={{ width: `${analyticsMedPct}%` }} />
                 </div>
               </div>
 
               <div className="rounded-2xl border border-[#E2EAF5] bg-[#F8FAFC] p-4 space-y-2">
                 <div className="flex items-center justify-between text-sm font-black text-[#0F243E]">
                   <span className="flex items-center gap-2"><Droplets className="h-4 w-4 text-[#0284C7]" /> Water</span>
-                  <span>{scopedMetrics.hydrationGlasses}/{scopedMetrics.hydrationTarget}</span>
+                  <span>{activeAnalyticsMetrics.hydrationGlasses}/{activeAnalyticsMetrics.hydrationTarget}</span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-[#E2EAF5] overflow-hidden">
-                  <div className="h-full bg-[#0284C7] rounded-full" style={{ width: `${waterPct}%` }} />
+                  <div className="h-full bg-[#0284C7] rounded-full" style={{ width: `${analyticsWaterPct}%` }} />
                 </div>
               </div>
             </div>

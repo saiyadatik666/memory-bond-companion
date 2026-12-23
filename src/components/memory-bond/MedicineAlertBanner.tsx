@@ -12,8 +12,15 @@ import { useI18n } from "@/lib/i18n";
  * Pops up cleanly for 30-min advance reminders, due-time alerts, and overdue escalations
  * WITH the caregiver reference photo, Listen button, Snooze 10 min, and Mandatory Photo Verify flow.
  */
-export function MedicineAlertBanner({ store }: { store: MemoryBondStore }) {
+export function MedicineAlertBanner({
+  store,
+  onNavigate,
+}: {
+  store: MemoryBondStore;
+  onNavigate?: (tab: string) => void;
+}) {
   const { speechLocale, lang } = useI18n();
+  const isCaregiver = store.profile.role === "caregiver";
   const [activeAlert, setActiveAlert] = useState<MedicineAlertEventDetail | null>(null);
   const [photoFlowMed, setPhotoFlowMed] = useState<Medicine | null>(null);
 
@@ -29,6 +36,90 @@ export function MedicineAlertBanner({ store }: { store: MemoryBondStore }) {
   }, []);
 
   if (!activeAlert && !photoFlowMed) return null;
+
+  // Resolve the exact senior name for caregiver review notices
+  const alertSeniorName =
+    activeAlert?.medicine.senior_name ||
+    store.assignedSeniors.find((s) => s.id === activeAlert?.medicine.senior_id)?.name ||
+    store.assignedSeniors.find((s) => s.id === store.selectedSeniorId)?.name ||
+    store.profile.full_name ||
+    "Senior";
+
+  // CRITICAL SAFETY SEPARATION:
+  // Caregivers NEVER receive a patient-facing "Take Medicine & Send Photo" intake popup.
+  // They receive a compact, non-intake Review notice naming the exact senior.
+  if (isCaregiver && activeAlert) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label={`Caregiver review alert for ${alertSeniorName}`}
+        className="fixed top-16 sm:top-20 right-3 left-3 sm:left-auto sm:w-96 z-50 rounded-2xl border-2 border-[#BFDBFE] bg-white shadow-xl p-4 space-y-2.5 text-[#0F243E]"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#EBF3FC] text-[#1E6FD9] flex items-center justify-center shrink-0">
+              {activeAlert.phase === "overdue" ? (
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+              ) : (
+                <Bell className="h-5 w-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black uppercase tracking-wider text-[#1E6FD9]">
+                Caregiver Review • {alertSeniorName}
+              </div>
+              <div className="text-sm font-black text-[#0F243E] truncate">
+                {activeAlert.medicine.name} ({activeAlert.scheduledTime})
+              </div>
+              <p className="text-xs font-medium text-[#5B728D]">
+                {activeAlert.phase === "overdue"
+                  ? `${alertSeniorName}'s scheduled dose is overdue.`
+                  : activeAlert.phase === "pre_30m"
+                    ? `${alertSeniorName}'s dose is due in ${Math.abs(activeAlert.minutesDelta)} min.`
+                    : `${alertSeniorName}'s dose is now due for confirmation.`}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveAlert(null)}
+            aria-label="Dismiss review notice"
+            className="p-1.5 rounded-full hover:bg-[#F4F8FD] text-[#5B728D] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setActiveAlert(null)}
+            className="h-9 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Dismiss
+          </Button>
+          {onNavigate && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                if (activeAlert.medicine.senior_id) {
+                  store.setSelectedSeniorId(activeAlert.medicine.senior_id);
+                }
+                setActiveAlert(null);
+                onNavigate("alerts");
+              }}
+              className="h-9 rounded-xl bg-[#1E6FD9] hover:bg-[#1D4ED8] text-white text-xs font-black cursor-pointer"
+            >
+              Review Alert
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const handleSnooze = () => {
     if (!activeAlert) return;

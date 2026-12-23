@@ -779,3 +779,174 @@ export function getSeniorScopedSummary(
       `${senior.name}: ${senior.routinesDone} of ${senior.routinesTotal} routine steps logged`,
   };
 }
+
+/**
+ * Strictly filters records by authorized senior ID.
+ * When `allowUnscoped` is true (default), legacy records without `senior_id` are included
+ * only when viewing the primary senior ("senior-meena" or linked senior), so other seniors
+ * never leak another person's unscoped records.
+ */
+export function filterBySenior<T extends { senior_id?: string }>(
+  items: T[],
+  seniorId: string | null | undefined,
+  options?: { isPrimarySenior?: boolean }
+): T[] {
+  if (!seniorId) return items;
+  const allowUnscoped = options?.isPrimarySenior ?? seniorId === "senior-meena";
+  return items.filter((item) => {
+    if (!item.senior_id) return allowUnscoped;
+    return item.senior_id === seniorId;
+  });
+}
+
+/**
+ * Aggregates workload totals across ALL authorized seniors (for Analytics "All Seniors" view).
+ */
+export function computeAllSeniorsWorkload(seniors: SeniorMetricSource[]) {
+  const totals = seniors.reduce(
+    (acc, s) => {
+      acc.medicineTaken += s.medicineTaken || 0;
+      acc.medicineTotal += s.medicineTotal || 0;
+      acc.hydrationGlasses += s.hydrationGlasses || 0;
+      acc.hydrationTarget += s.hydrationTarget || 0;
+      acc.routinesDone += s.routinesDone || 0;
+      acc.routinesTotal += s.routinesTotal || 0;
+      if (typeof s.cesScore === "number" && s.cesScore > 0) {
+        acc.cesSum += s.cesScore;
+        acc.cesCount += 1;
+      }
+      return acc;
+    },
+    {
+      medicineTaken: 0,
+      medicineTotal: 0,
+      hydrationGlasses: 0,
+      hydrationTarget: 0,
+      routinesDone: 0,
+      routinesTotal: 0,
+      cesSum: 0,
+      cesCount: 0,
+    }
+  );
+  return {
+    totalSeniors: seniors.length,
+    medicineTaken: totals.medicineTaken,
+    medicineTotal: totals.medicineTotal,
+    hydrationGlasses: totals.hydrationGlasses,
+    hydrationTarget: totals.hydrationTarget,
+    routinesDone: totals.routinesDone,
+    routinesTotal: totals.routinesTotal,
+    avgCognitiveScore: totals.cesCount > 0 ? Math.round(totals.cesSum / totals.cesCount) : 0,
+  };
+}
+
+/**
+ * Validates a custom analytics date range (YYYY-MM-DD).
+ */
+export function validateCustomDateRange(
+  startDate: string,
+  endDate: string
+): { valid: boolean; error?: string } {
+  if (!startDate || !endDate) {
+    return { valid: false, error: "Select both a start date and an end date." };
+  }
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!isoRe.test(startDate) || !isoRe.test(endDate)) {
+    return { valid: false, error: "Use valid YYYY-MM-DD dates." };
+  }
+  if (endDate < startDate) {
+    return { valid: false, error: "End date must be on or after the start date." };
+  }
+  return { valid: true };
+}
+
+export interface AnalyticsSessionLike {
+  created_at: string;
+  score: number;
+  total: number;
+  accuracy?: number;
+  game_type?: string;
+  senior_id?: string;
+}
+
+export interface ComputedTrendBucket {
+  period: string;
+  overall: number;
+  memory: number;
+  attention: number;
+  recognition: number;
+  sessionCount: number;
+}
+
+/**
+ * Computes real non-fabricated trend buckets from actual sessions for a given period
+ * ("today" | "7d" | "30d" | "custom") and optional senior filter.
+ */
+export function computeFilteredTrendPoints(
+  sessions: AnalyticsSessionLike[],
+  period: "today" | "7d" | "30d" | "custom",
+  customStart?: string,
+  customEnd?: string,
+  now: Date = new Date()
+): ComputedTrendBucket[] {
+  const todayKey = getLocalDateKey(now);
+  let startKey = todayKey;
+  let endKey = todayKey;
+
+  if (period === "7d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 6);
+    startKey = getLocalDateKey(d);
+  } else if (period === "30d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 29);
+    startKey = getLocalDateKey(d);
+  } else if (period === "custom") {
+    const v = validateCustomDateRange(customStart || "", customEnd || "");
+    if (!v.valid) return [];
+    startKey = customStart!;
+    endKey = customEnd!;
+  }
+
+  const inRange = sessions.filter((s) => {
+    const dayKey = String(s.created_at || "").slice(0, 10);
+    if (!dayKey) return false;
+    return dayKey >= startKey && dayKey <= endKey;
+  });
+
+  if (inRange.length === 0) return [];
+
+  const accPct = (s: AnalyticsSessionLike) => {
+    if (typeof s.accuracy === "number" && Number.isFinite(s.accuracy)) {
+      return Math.max(0, Math.min(100, Math.round(s.accuracy)));
+    }
+    return s.total > 0 ? Math.max(0, Math.min(100, Math.round((s.score / s.total) * 100))) : 0;
+  };
+
+  const buckets = new Map<string, AnalyticsSessionLike[]>();
+  for (const s of inRange) {
+    const dayKey = String(s.created_at).slice(0, 10);
+    const arr = buckets.get(dayKey) || [];
+    arr.push(s);
+    buckets.set(dayKey, arr);
+  }
+
+  return Array.from(buckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, list]) => {
+      const avg = (subset: AnalyticsSessionLike[]) =>
+        subset.length > 0 ? Math.round(subset.reduce((sum, x) => sum + accPct(x), 0) / subset.length) : 0;
+      const overall = avg(list);
+      const memList = list.filter((x) => x.game_type === "memory" || x.game_type === "recall");
+      const attList = list.filter((x) => x.game_type === "attention");
+      const patList = list.filter((x) => x.game_type === "recognition" || x.game_type === "cultural");
+      return {
+        period: period === "today" ? "Today" : day.slice(5),
+        overall,
+        memory: memList.length > 0 ? avg(memList) : overall,
+        attention: attList.length > 0 ? avg(attList) : overall,
+        recognition: patList.length > 0 ? avg(patList) : overall,
+        sessionCount: list.length,
+      };
+    });
+}

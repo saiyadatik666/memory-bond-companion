@@ -1081,6 +1081,131 @@ async function run() {
     assert.ok(!/ramesh/i.test(scoped.summaryNote));
   });
 
+  await test("DEMO_ALERTS/REMINDERS/APPOINTMENTS carry senior_id & filterBySenior isolates each senior", () => {
+    for (const a of storeMod.DEMO_ALERTS) {
+      assert.ok(a.senior_id && a.senior_name, `Alert ${a.id} must specify senior_id and senior_name`);
+    }
+    const birenAlerts = care.filterBySenior(storeMod.DEMO_ALERTS, "senior-biren", { isPrimarySenior: false });
+    assert.ok(birenAlerts.length >= 1);
+    assert.ok(birenAlerts.every((a) => a.senior_id === "senior-biren"));
+
+    const barmanTasks = care.filterBySenior(storeMod.DEMO_REMINDERS, "senior-barman", { isPrimarySenior: false });
+    assert.ok(barmanTasks.length >= 1);
+    assert.ok(barmanTasks.every((t) => t.senior_id === "senior-barman"));
+
+    const meenaApps = care.filterBySenior(storeMod.DEMO_APPOINTMENTS, "senior-meena", { isPrimarySenior: true });
+    assert.ok(meenaApps.length >= 1);
+    assert.ok(meenaApps.every((ap) => !ap.senior_id || ap.senior_id === "senior-meena"));
+  });
+
+  await test("computeAllSeniorsWorkload aggregates real totals across all assigned seniors", () => {
+    const totals = care.computeAllSeniorsWorkload(storeMod.DEMO_ASSIGNED_SENIORS);
+    assert.equal(totals.totalSeniors, 5);
+    assert.equal(totals.medicineTaken, 2 + 1 + 0 + 2 + 1);
+    assert.equal(totals.medicineTotal, 3 + 2 + 2 + 2 + 1);
+    assert.equal(totals.hydrationGlasses, 5 + 3 + 2 + 5 + 4);
+    assert.equal(totals.hydrationTarget, 8 + 6 + 6 + 6 + 6);
+    assert.ok(totals.avgCognitiveScore > 0 && totals.avgCognitiveScore <= 100);
+  });
+
+  await test("validateCustomDateRange and computeFilteredTrendPoints handle custom ranges honestly", () => {
+    assert.equal(care.validateCustomDateRange("", "2026-12-20").valid, false);
+    assert.equal(care.validateCustomDateRange("2026-12-22", "2026-12-20").valid, false);
+    assert.equal(care.validateCustomDateRange("2026-12-10", "2026-12-20").valid, true);
+
+    const sessions = [
+      { created_at: "2026-12-12T10:00:00Z", score: 4, total: 5, game_type: "memory" },
+      { created_at: "2026-12-15T10:00:00Z", score: 5, total: 5, game_type: "attention" },
+      { created_at: "2026-12-21T10:00:00Z", score: 2, total: 5, game_type: "memory" },
+    ];
+    const customBuckets = care.computeFilteredTrendPoints(
+      sessions,
+      "custom",
+      "2026-12-10",
+      "2026-12-18",
+      new Date("2026-12-23T12:00:00Z")
+    );
+    assert.equal(customBuckets.length, 2);
+    assert.equal(customBuckets[0]?.overall, 80);
+    assert.equal(customBuckets[1]?.overall, 100);
+
+    const emptyBuckets = care.computeFilteredTrendPoints(
+      sessions,
+      "custom",
+      "2026-01-01",
+      "2026-01-05",
+      new Date("2026-12-23T12:00:00Z")
+    );
+    assert.equal(emptyBuckets.length, 0);
+  });
+
+  await test("QA static checks: confirmPassword i18n, game count 12, caregiver alert separation, mobile overlay guard", async () => {
+    const fs = await import("node:fs");
+    const i18nSrc = fs.readFileSync("src/lib/i18n.tsx", "utf8");
+    assert.ok(i18nSrc.includes('confirmPassword: "Confirm Password"'));
+    assert.ok(i18nSrc.includes('confirmPassword: "पासवर्ड की पुष्टि करें"'));
+    assert.ok(i18nSrc.includes('confirmPassword: "પાસવર્ડની પુષ્ટિ કરો"'));
+
+    const gamesSrc = fs.readFileSync("src/components/memory-bond/games/CognitiveGamesHub.tsx", "utf8");
+    assert.ok(!gamesSrc.includes("All 10 Games"), "Stale 'All 10 Games' string found");
+    assert.ok(gamesSrc.includes("All 12 Games"));
+
+    const bannerSrc = fs.readFileSync("src/components/memory-bond/MedicineAlertBanner.tsx", "utf8");
+    assert.ok(bannerSrc.includes("isCaregiver && activeAlert"), "Caregiver must never receive senior intake popup");
+
+    const appSrc = fs.readFileSync("src/components/memory-bond/MemoryBondApp.tsx", "utf8");
+    assert.ok(appSrc.includes('hideOnMobile={currentRole === "caregiver"}'));
+  });
+
+  await test("Cloud sync isolation: unique Member IDs, empty real profiles, no fake SOS coords, migration SQL present", async () => {
+    const syncSvc = await import("./src/lib/supabaseSyncService");
+    const fs = await import("node:fs");
+
+    const idA = syncSvc.generateUniqueMemberId("user-uuid-alpha", "senior");
+    const idB = syncSvc.generateUniqueMemberId("user-uuid-beta", "senior");
+    assert.notEqual(idA, idB, "Different users must receive distinct Member IDs");
+    assert.ok(idA.startsWith("MB-SNR-"));
+    assert.ok(!idA.includes("MEENA"));
+
+    const cgId = syncSvc.generateUniqueMemberId("cg-uuid-1", "caregiver");
+    assert.ok(cgId.startsWith("MB-CG-"));
+
+    const emptySenior = syncSvc.createIsolatedEmptyProfileFields({
+      userId: "user-uuid-alpha",
+      role: "senior",
+      fullName: "Test Senior",
+    });
+    assert.equal(emptySenior.phone, "");
+    assert.equal(emptySenior.home_address, "");
+    assert.equal(emptySenior.location_sharing_enabled, false);
+    assert.notEqual(emptySenior.member_id, "MB-SENIOR-MEENA-72");
+
+    const storeSrc = fs.readFileSync("src/lib/memoryBondStore.ts", "utf8");
+    assert.ok(!storeSrc.includes("params?.latitude ?? 26.1822"), "Must not fabricate Guwahati SOS latitude");
+    assert.ok(!storeSrc.includes("params?.longitude ?? 91.7617"), "Must not fabricate Guwahati SOS longitude");
+    assert.ok(storeSrc.includes("demo: demoAccount"), "SOS demo flag must reflect actual account type");
+
+    const migSql = fs.readFileSync("drizzle/migrations/0002_realtime_pairing_and_isolation.sql", "utf8");
+    assert.ok(migSql.includes("CREATE TABLE IF NOT EXISTS public.pairing_codes"));
+    assert.ok(migSql.includes("redeem_pairing_code"));
+    assert.ok(migSql.includes("CREATE TABLE IF NOT EXISTS public.location_shares"));
+    assert.ok(migSql.includes("CREATE TABLE IF NOT EXISTS public.push_subscriptions"));
+    assert.ok(migSql.includes("supabase_realtime"));
+
+    const swSrc = fs.readFileSync("public/sw.js", "utf8");
+    assert.ok(swSrc.includes('addEventListener("push"'));
+    assert.ok(swSrc.includes('addEventListener("notificationclick"'));
+
+    const pushSrc = fs.readFileSync("src/lib/webPushService.ts", "utf8");
+    assert.ok(pushSrc.includes("VITE_VAPID_PUBLIC_KEY"));
+    assert.ok(!/PRIVATE_KEY/i.test(pushSrc), "Client code must never reference private VAPID key");
+
+    const connSrc = fs.readFileSync("src/lib/caregiverConnectionService.ts", "utf8");
+    assert.ok(connSrc.includes("redeem_pairing_code"));
+    assert.ok(!connSrc.includes("cesScore: 78"), "Must not fabricate CES 78 on newly linked senior");
+    assert.ok(!connSrc.includes("medicineTaken: 2,"), "Must not fabricate 2/2 meds on newly linked senior");
+  });
+
   console.log(`\nResult: ${passed} PASSED, ${failed} FAILED\n`);
   if (failed > 0) process.exit(1);
 }

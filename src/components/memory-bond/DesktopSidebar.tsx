@@ -18,7 +18,8 @@ import {
   BarChart3,
   ChevronDown,
 } from "lucide-react";
-import type { MemoryBondStore, UserRole } from "@/lib/memoryBondStore";
+import { isDemoUserId, type MemoryBondStore, type UserRole } from "@/lib/memoryBondStore";
+import { getActiveSession } from "@/lib/authGuards";
 import { useI18n } from "@/lib/i18n";
 import { MemoryBondLogo } from "./MemoryBondLogo";
 
@@ -43,6 +44,26 @@ export function DesktopSidebar({
   const role: UserRole = store.profile.role;
   const unreadCount = store.notifications.filter((n) => !n.read).length;
   const [toolsOpen, setToolsOpen] = useState(false);
+  const activeSession = typeof window !== "undefined" ? getActiveSession() : null;
+  const isDemoMode = isDemoUserId(activeSession?.userId);
+  const isLocalOnly = !isDemoMode && (store.offlineModeForced || !store.isOnline);
+  const cloudState = store.cloudSyncState || (isDemoMode ? "demo" : isLocalOnly ? "offline" : "local_only");
+  const statusLabel =
+    cloudState === "demo"
+      ? "Demo Data"
+      : cloudState === "offline"
+        ? "Offline (Queued Locally)"
+        : cloudState === "synced"
+          ? "Synced"
+          : cloudState === "syncing"
+            ? "Syncing..."
+            : "Local Only (No Cloud Receipt)";
+  const statusDotClass =
+    cloudState === "demo"
+      ? "bg-amber-500"
+      : cloudState === "synced"
+        ? "bg-emerald-500"
+        : "bg-slate-400";
 
   // Primary Navigation mapping based on role & matching reference image
   type NavItem = {
@@ -146,7 +167,7 @@ export function DesktopSidebar({
               Memory Bond • {role === "caregiver" ? t("iAmCaregiver") : t("iAmSenior")}
             </span>
           </div>
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="System Live" />
+          <span className={`h-2 w-2 rounded-full ${statusDotClass}`} title={statusLabel} aria-label={statusLabel} />
         </div>
 
         {/* Primary Navigation */}

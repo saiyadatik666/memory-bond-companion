@@ -399,20 +399,32 @@ export async function connectSeniorToCaregiver(params: ConnectionParams): Promis
   const caregiverName = qrCaregiverName || resolvedCaregiver.name;
   const caregiverPhone = resolvedCaregiver.phone;
 
-  // STEP 7: Attempt Supabase persistence with Promise.race timeout protection
+  // STEP 7: Attempt secure server-side pairing RPC (`redeem_pairing_code`) with timeout protection
   let databasePersisted = false;
 
   try {
     const dbPromise = (async () => {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData?.user?.id) {
+        return false;
+      }
+
+      // Preferred: atomic single-use expiring code redemption RPC (migration 0002)
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc(
+        "redeem_pairing_code" as never,
+        { p_code: normalizedCode } as never
+      );
+      if (!rpcErr && rpcRes && (rpcRes as { success?: boolean }).success) {
+        return true;
+      }
+
       const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-      
-      // Upsert into Supabase caregiver_links table only if both IDs are valid PostgreSQL UUIDs
-      if (isUuid(seniorId) && isUuid(normalizedCode)) {
+      if (isUuid(userData.user.id) && isUuid(normalizedCode)) {
         const { error } = await supabase
           .from("caregiver_links")
           .upsert(
             {
-              senior_id: seniorId,
+              senior_id: userData.user.id,
               caregiver_id: normalizedCode,
               status: "accepted",
             },
@@ -425,7 +437,7 @@ export async function connectSeniorToCaregiver(params: ConnectionParams): Promis
         }
         return true;
       }
-      // If code is custom pairing format (MB-CG-XXXXXX), client/local storage pairing takes effect
+
       return false;
     })();
 
@@ -483,12 +495,16 @@ export async function connectSeniorToCaregiver(params: ConnectionParams): Promis
       }
     } catch {}
 
-    // 8e: Update assigned seniors in localStorage so Caregiver Dashboard immediately sees this senior
+    // 8e: Create a clean zero-initialized senior record (NEVER fabricate 2/2 meds or 78% CES!)
     try {
-      const existingSeniorsStr = localStorage.getItem("mb_app_v2_guest_assigned_seniors");
+      const isGuestDemo = seniorId === "senior_demo" || seniorId.startsWith("demo_");
+      const targetKey = isGuestDemo
+        ? "mb_app_v2_guest_assigned_seniors"
+        : `mb_app_v2_${seniorId}_assigned_seniors`;
+      const existingSeniorsStr = localStorage.getItem(targetKey);
       const currentSeniors: AssignedSenior[] = existingSeniorsStr
         ? JSON.parse(existingSeniorsStr)
-        : store.assignedSeniors || [];
+        : [];
 
       const newAssignedSenior: AssignedSenior = {
         id: seniorId,
@@ -497,26 +513,26 @@ export async function connectSeniorToCaregiver(params: ConnectionParams): Promis
         region: seniorRegion,
         language: seniorLanguage,
         status: "stable",
-        statusLabel: "Activity Status: Normal",
-        medicineTaken: 2,
-        medicineTotal: 2,
-        hydrationGlasses: store.hydrationGlasses || 4,
-        hydrationTarget: store.hydrationTarget || 6,
-        routinesDone: 5,
-        routinesTotal: 6,
-        gamesCompleted: 2,
+        statusLabel: databasePersisted ? "Linked (Cloud)" : "Linked (Local Only)",
+        medicineTaken: 0,
+        medicineTotal: 0,
+        hydrationGlasses: 0,
+        hydrationTarget: store.hydrationTarget || 8,
+        routinesDone: 0,
+        routinesTotal: 0,
+        gamesCompleted: 0,
         lastActive: "Just now",
-        lastSync: "Just now",
+        lastSync: databasePersisted ? "Synced" : "Local only",
         alertsCount: 0,
-        cesScore: 78,
-        trend: "improving",
+        cesScore: 0,
+        trend: "stable",
       };
 
-      const filtered = currentSeniors.filter((s) => s.id !== seniorId && s.name.toLowerCase() !== seniorName.toLowerCase());
+      const filtered = currentSeniors.filter((s) => s.id !== seniorId);
       const updatedSeniors = [newAssignedSenior, ...filtered];
-      localStorage.setItem("mb_app_v2_guest_assigned_seniors", JSON.stringify(updatedSeniors));
+      localStorage.setItem(targetKey, JSON.stringify(updatedSeniors));
     } catch (e) {
-      console.warn("Could not sync assigned seniors to localStorage:", e);
+      console.warn("Could not save assigned senior record:", e);
     }
   } catch (storeErr) {
     console.error("Critical error during local store link:", storeErr);

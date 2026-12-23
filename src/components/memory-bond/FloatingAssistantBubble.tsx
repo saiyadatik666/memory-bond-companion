@@ -6,18 +6,22 @@ interface FloatingAssistantBubbleProps {
   onOpenVoice: () => void;
   onOpenSos: () => void;
   disabled?: boolean;
+  hideOnMobile?: boolean;
 }
 
 export function FloatingAssistantBubble({
   onOpenVoice,
   onOpenSos,
   disabled = false,
+  hideOnMobile = false,
 }: FloatingAssistantBubbleProps) {
   if (disabled) return null;
 
   return (
     <div
-      className="fixed right-2 min-[380px]:right-3 sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-40 flex flex-col items-center gap-1.5 select-none pointer-events-auto opacity-95 hover:opacity-100"
+      className={`${
+        hideOnMobile ? "hidden lg:flex" : "flex"
+      } fixed right-2 min-[380px]:right-3 sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-40 flex-col items-center gap-1.5 select-none pointer-events-auto opacity-95 hover:opacity-100`}
       aria-label="Floating Controls"
     >
       {/* 1. SOS Emergency Button */}

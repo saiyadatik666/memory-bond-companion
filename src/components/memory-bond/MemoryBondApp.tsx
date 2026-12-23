@@ -462,7 +462,7 @@ export function MemoryBondApp() {
 
         {/* Main Responsive Body Canvas */}
         <div className="flex-1 w-full max-w-[1600px] mx-auto flex items-start">
-          <main id="main-content" className="flex-1 w-full min-w-0 px-0 sm:px-2 pt-4 pb-24 md:pb-12">
+          <main id="main-content" className="flex-1 w-full min-w-0 px-0 sm:px-2 pt-4 pb-32 lg:pb-12">
             <SafeRouteErrorBoundary
               key={currentTab}
               lang={lang}
@@ -661,8 +661,8 @@ export function MemoryBondApp() {
           store={store}
         />
 
-        {/* Lag-Proof 30-Min Advance / Due / Overdue Medicine Alert Modal */}
-        <MedicineAlertBanner store={store} />
+        {/* Lag-Proof 30-Min Advance / Due / Overdue Medicine Alert Modal (Senior intake vs Caregiver review separated) */}
+        <MedicineAlertBanner store={store} onNavigate={handleNavigate} />
 
         {/* Interactive Memory Story Modal */}
         <MemoryStoryModal
@@ -671,11 +671,12 @@ export function MemoryBondApp() {
           store={store}
         />
 
-        {/* Floating Accessibility Companion Bubble */}
+        {/* Floating Accessibility Companion Bubble (hidden on caregiver mobile so Review buttons & nav are never blocked) */}
         {store.profile.floating_bubble !== false && (
           <FloatingAssistantBubble
             onOpenVoice={() => setIsVoiceOpen(true)}
             onOpenSos={handleOpenSos}
+            hideOnMobile={currentRole === "caregiver"}
           />
         )}
       </div>
