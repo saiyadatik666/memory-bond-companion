@@ -18,7 +18,15 @@ import {
   STATUTORY_WELLNESS_DISCLAIMER,
 } from "./cognitiveCareEngine";
 import { getActiveSession } from "./authGuards";
-import { createIsolatedEmptyProfileFields, persistSosEventToCloud, type CloudSyncState } from "./supabaseSyncService";
+import {
+  createIsolatedEmptyProfileFields,
+  getVerifiedSupabaseUserId,
+  persistSosEventToCloud,
+  pullCloudSnapshotForUser,
+  subscribeToCloudSync,
+  syncCareRecordToCloud,
+  type CloudSyncState,
+} from "./supabaseSyncService";
 import {
   readPairingChannel,
   writePairingChannel,
@@ -1785,9 +1793,12 @@ export function useMemoryBondStore() {
     } catch {}
   }, []);
 
-  // Sync Timestamp & Status (SIH 2026 Section 26)
+  // Sync Timestamp & Status (honest: only reports "synced" after confirmed Supabase read/write)
   const [lastSyncTime, setLastSyncTime] = useState<string>("Just now");
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "success" | "error">("idle");
+  const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>(() =>
+    isDemoUserId() ? "demo" : "local_only"
+  );
 
   // Caregiver Active Alerts System (Medicine, Activity, Appointment)
   const [alerts, setAlerts] = useState<CaregiverAlertItem[]>(() =>
@@ -2280,6 +2291,48 @@ export function useMemoryBondStore() {
     setNotifications((n) => [notif, ...n]);
   }, []);
 
+  // Two-way Supabase Realtime subscription + initial verified cloud pull (non-demo users only)
+  useEffect(() => {
+    if (isDemoUserId()) {
+      setCloudSyncState("demo");
+      return;
+    }
+    if (offlineModeForced || !isOnline) {
+      setCloudSyncState("offline");
+      return;
+    }
+    let active = true;
+    let unsubscribe = () => {};
+    (async () => {
+      const uid = await getVerifiedSupabaseUserId();
+      if (!active || !uid) {
+        if (active) setCloudSyncState("local_only");
+        return;
+      }
+      setCloudSyncState("syncing");
+      const snap = await pullCloudSnapshotForUser(uid);
+      if (!active) return;
+      if (snap.ok && snap.data) {
+        setCloudSyncState("synced");
+        setLastSyncTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      } else {
+        setCloudSyncState("error");
+      }
+      unsubscribe = subscribeToCloudSync(uid, async () => {
+        const refreshed = await pullCloudSnapshotForUser(uid);
+        if (!active) return;
+        if (refreshed.ok) {
+          setCloudSyncState("synced");
+          setLastSyncTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        }
+      });
+    })();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isOnline, offlineModeForced]);
+
   const addMedicine = useCallback((med: Omit<Medicine, "id">) => {
     const newMed: Medicine = {
       ...med,
@@ -2288,17 +2341,48 @@ export function useMemoryBondStore() {
       updated_at: new Date().toISOString(),
     };
     setMedicines((prev) => [...prev, newMed]);
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "medicines",
+        "insert",
+        {
+          name: newMed.name,
+          dosage: newMed.dosage,
+          unit: newMed.unit,
+          stock: newMed.stock,
+          daily_usage: newMed.daily_usage,
+          refill_threshold: newMed.refill_threshold,
+          warn_days: newMed.warn_days,
+          times: newMed.times,
+          frequency: newMed.frequency,
+          instructions: newMed.instructions,
+          doctor: newMed.doctor,
+          notes: newMed.notes,
+        },
+        newMed.senior_id || selectedSeniorId
+      ).then((r) => setCloudSyncState(r.ok ? "synced" : "local_only"));
+    }
+  }, [selectedSeniorId]);
 
   const updateMedicine = useCallback((id: string, patch: Partial<Medicine>) => {
     setMedicines((prev) =>
       prev.map((med) => (med.id === id ? { ...med, ...patch, updated_at: new Date().toISOString() } : med))
     );
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("medicines", "update", { id, ...patch }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "local_only")
+      );
+    }
+  }, [selectedSeniorId]);
 
   const deleteMedicine = useCallback((id: string) => {
     setMedicines((prev) => prev.filter((m) => m.id !== id));
-  }, []);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud("medicines", "delete", { id }, selectedSeniorId).then((r) =>
+        setCloudSyncState(r.ok ? "synced" : "local_only")
+      );
+    }
+  }, [selectedSeniorId]);
 
   // Reminders
   const addReminder = useCallback((rem: Omit<Reminder, "id">): Reminder => {
@@ -2315,8 +2399,24 @@ export function useMemoryBondStore() {
     };
     enqueueOfflineAction("ADD_REMINDER", newRem);
     setReminders((prev) => [...prev, newRem]);
+    if (!isDemoUserId()) {
+      void syncCareRecordToCloud(
+        "reminders",
+        "insert",
+        {
+          title: newRem.title,
+          type: newRem.type,
+          time: newRem.time,
+          date: newRem.date,
+          repeat: newRem.repeat,
+          notes: newRem.notes,
+          active: newRem.active,
+        },
+        newRem.senior_id || selectedSeniorId
+      ).then((r) => setCloudSyncState(r.ok ? "synced" : "local_only"));
+    }
     return newRem;
-  }, [enqueueOfflineAction]);
+  }, [enqueueOfflineAction, selectedSeniorId]);
 
   const updateReminder = useCallback((id: string, patch: Partial<Reminder>) => {
     setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -3453,14 +3553,10 @@ export function useMemoryBondStore() {
     selectedSeniorId,
     setSelectedSeniorId,
 
-    // Sync Status & Timestamp (honest: never claims cloud sync when local/demo only)
+    // Sync Status & Timestamp (honest: only "synced" when verified by Supabase read/write)
     lastSyncTime,
     syncStatus,
-    cloudSyncState: (isDemoUserId()
-      ? "demo"
-      : offlineModeForced || !isOnline
-        ? "offline"
-        : "local_only") as CloudSyncState,
+    cloudSyncState,
 
     // Senior / Easy Mode
     toggleEasyMode,

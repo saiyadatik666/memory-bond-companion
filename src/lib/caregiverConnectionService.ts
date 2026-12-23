@@ -455,6 +455,28 @@ export async function connectSeniorToCaregiver(params: ConnectionParams): Promis
     databasePersisted = false;
   }
 
+  // SECURITY: For real (non-demo) senior accounts, NEVER fake a successful link
+  // when the server `redeem_pairing_code` RPC did not verify and persist the link!
+  const isDemoSenior =
+    seniorId === "senior_demo" ||
+    seniorId.startsWith("demo_") ||
+    seniorId.startsWith("guest");
+
+  if (!databasePersisted && !isDemoSenior) {
+    return {
+      success: false,
+      code: normalizedCode,
+      caregiverName,
+      databasePersisted: false,
+      error:
+        langKey === "hi"
+          ? "सर्वर द्वारा पेयरिंग कोड सत्यापित नहीं हो सका। कृपया सुनिश्चित करें कि आप लॉग इन हैं और कोड मान्य/असमाप्त है।"
+          : langKey === "gu"
+            ? "સર્વર દ્વારા પેરિંગ કોડ ચકાસી શકાયો નથી. કૃપા કરીને ખાતરી કરો કે તમે સાઇન ઇન છો અને કોડ માન્ય છે."
+            : "Could not verify pairing code on the server. Ensure you are signed in with a real account and the one-time code is valid and unexpired.",
+    };
+  }
+
   // STEP 8: Local state & store update (Offline-First Guaranteed Resilience)
   try {
     // 8a: Update store's caregiverLinks and assignedSeniors

@@ -161,27 +161,51 @@ export function subscribeToCloudSync(
 }
 
 /**
- * Generates and stores a one-time expiring pairing code in `public.pairing_codes` (migration 0002).
+ * Generates a cryptographically random, single-use, 15-min expiring pairing code
+ * and stores it in `public.pairing_codes` (migration 0002) with a per-caller cooldown.
  */
+let lastPairingCodeGenAt = 0;
 export async function createServerPairingCode(
   relationship = "Family Caregiver"
 ): Promise<{ code: string | null; expiresAt?: string; error?: string }> {
   try {
+    const now = Date.now();
+    if (now - lastPairingCodeGenAt < 3000) {
+      return { code: null, error: "Please wait a moment before generating another pairing code." };
+    }
     const userId = await getVerifiedSupabaseUserId();
     if (!userId) {
       return { code: null, error: "Verified Supabase sign-in required for server pairing codes." };
     }
-    const rand = Math.floor(100000 + Math.random() * 899999);
-    const code = `MB-CG-${rand}`;
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    // Cryptographically secure random 6-digit + 2-char alphanumeric suffix
+    const bytes = new Uint8Array(6);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      return { code: null, error: "Secure randomness unavailable in this environment." };
+    }
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let token = "";
+    for (let i = 0; i < bytes.length; i++) {
+      token += alphabet[bytes[i]! % alphabet.length];
+    }
+    const code = `MB-CG-${token}`;
+    const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
 
-    const { error } = await supabase.from("pairing_codes" as never).insert({
-      code,
-      caregiver_id: userId,
-      relationship,
-      expires_at: expiresAt,
-    } as never);
+    const { data, error } = await supabase
+      .from("pairing_codes" as never)
+      .insert({
+        code,
+        caregiver_id: userId,
+        relationship,
+        expires_at: expiresAt,
+      } as never)
+      .select("code");
     if (error) return { code: null, error: error.message };
+    if (!Array.isArray(data) || data.length === 0) {
+      return { code: null, error: "Server did not confirm pairing code creation." };
+    }
+    lastPairingCodeGenAt = now;
     return { code, expiresAt };
   } catch (err: unknown) {
     return { code: null, error: err instanceof Error ? err.message : "Could not create pairing code." };
@@ -314,38 +338,74 @@ export type SyncableTable =
 
 /**
  * Performs an authenticated CRUD write against Supabase for the given table.
- * Returns { ok: true } only after a confirmed server response — never fakes sync.
+ * Verifies BOTH absence of error AND actual affected rows via `.select("id")`.
+ * Returns { ok: true, affectedRows } only on confirmed server mutation.
  */
 export async function syncCareRecordToCloud(
   table: SyncableTable,
   operation: "insert" | "update" | "delete",
-  record: Record<string, unknown>
-): Promise<{ ok: boolean; error?: string }> {
+  record: Record<string, unknown>,
+  authorizedSeniorId?: string
+): Promise<{ ok: boolean; affectedRows?: number; error?: string }> {
   try {
     const userId = await getVerifiedSupabaseUserId();
     if (!userId) {
       return { ok: false, error: "Not signed in with a verified cloud session." };
     }
+    const isUuid = (v: unknown) =>
+      typeof v === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+    const targetOwnerId = isUuid(authorizedSeniorId) ? authorizedSeniorId! : userId;
+
     if (operation === "delete") {
       const id = String(record["id"] || "");
-      if (!id) return { ok: false, error: "Missing record ID." };
-      const { error } = await supabase.from(table as never).delete().eq("id", id);
+      if (!isUuid(id)) {
+        return { ok: false, error: "Record ID is not a cloud UUID (local-only record)." };
+      }
+      const { data, error } = await supabase
+        .from(table as never)
+        .delete()
+        .eq("id", id)
+        .select("id");
       if (error) return { ok: false, error: error.message };
-      return { ok: true };
+      const count = Array.isArray(data) ? data.length : 0;
+      if (count === 0) return { ok: false, affectedRows: 0, error: "No authorized row deleted (check RLS/ownership)." };
+      return { ok: true, affectedRows: count };
     }
+
     if (operation === "update") {
       const id = String(record["id"] || "");
-      if (!id) return { ok: false, error: "Missing record ID." };
+      if (!isUuid(id)) {
+        return { ok: false, error: "Record ID is not a cloud UUID (local-only record)." };
+      }
       const { id: _ignored, ...patch } = record;
-      const { error } = await supabase.from(table as never).update(patch as never).eq("id", id);
+      const { data, error } = await supabase
+        .from(table as never)
+        .update(patch as never)
+        .eq("id", id)
+        .select("id");
       if (error) return { ok: false, error: error.message };
-      return { ok: true };
+      const count = Array.isArray(data) ? data.length : 0;
+      if (count === 0) return { ok: false, affectedRows: 0, error: "No authorized row updated (check RLS/ownership)." };
+      return { ok: true, affectedRows: count };
     }
-    const { error } = await supabase
+
+    const rowToInsert: Record<string, unknown> = {
+      ...record,
+      user_id: isUuid(record["user_id"]) ? record["user_id"] : targetOwnerId,
+    };
+    if (rowToInsert["id"] && !isUuid(rowToInsert["id"])) {
+      delete rowToInsert["id"];
+    }
+    const { data, error } = await supabase
       .from(table as never)
-      .insert({ ...record, user_id: record["user_id"] || userId } as never);
+      .insert(rowToInsert as never)
+      .select("id");
     if (error) return { ok: false, error: error.message };
-    return { ok: true };
+    const count = Array.isArray(data) ? data.length : 0;
+    if (count === 0) return { ok: false, affectedRows: 0, error: "Insert returned zero confirmed rows." };
+    return { ok: true, affectedRows: count };
   } catch (err: unknown) {
     return { ok: false, error: err instanceof Error ? err.message : "Cloud write failed." };
   }
