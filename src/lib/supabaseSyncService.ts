@@ -299,3 +299,98 @@ export async function savePushSubscriptionToCloud(params: {
     return { persisted: false, error: err instanceof Error ? err.message : "Push subscription save failed." };
   }
 }
+
+export type SyncableTable =
+  | "medicines"
+  | "medicine_logs"
+  | "reminders"
+  | "appointments"
+  | "daily_routines"
+  | "emergency_contacts"
+  | "notifications"
+  | "game_sessions"
+  | "memory_cues"
+  | "memory_journal";
+
+/**
+ * Performs an authenticated CRUD write against Supabase for the given table.
+ * Returns { ok: true } only after a confirmed server response — never fakes sync.
+ */
+export async function syncCareRecordToCloud(
+  table: SyncableTable,
+  operation: "insert" | "update" | "delete",
+  record: Record<string, unknown>
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const userId = await getVerifiedSupabaseUserId();
+    if (!userId) {
+      return { ok: false, error: "Not signed in with a verified cloud session." };
+    }
+    if (operation === "delete") {
+      const id = String(record["id"] || "");
+      if (!id) return { ok: false, error: "Missing record ID." };
+      const { error } = await supabase.from(table as never).delete().eq("id", id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (operation === "update") {
+      const id = String(record["id"] || "");
+      if (!id) return { ok: false, error: "Missing record ID." };
+      const { id: _ignored, ...patch } = record;
+      const { error } = await supabase.from(table as never).update(patch as never).eq("id", id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    const { error } = await supabase
+      .from(table as never)
+      .insert({ ...record, user_id: record["user_id"] || userId } as never);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "Cloud write failed." };
+  }
+}
+
+/**
+ * Pulls all authorized rows for the signed-in user (and linked seniors via RLS `can_access`).
+ */
+export async function pullCloudSnapshotForUser(userId: string): Promise<{
+  ok: boolean;
+  error?: string;
+  data?: Record<SyncableTable, unknown[]> & { caregiver_links: unknown[] };
+}> {
+  if (!userId) return { ok: false, error: "Missing user ID." };
+  try {
+    const tables: SyncableTable[] = [
+      "medicines",
+      "medicine_logs",
+      "reminders",
+      "appointments",
+      "daily_routines",
+      "emergency_contacts",
+      "notifications",
+      "game_sessions",
+      "memory_cues",
+      "memory_journal",
+    ];
+    const [results, linksRes] = await Promise.all([
+      Promise.all(tables.map((t) => supabase.from(t as never).select("*"))),
+      supabase.from("caregiver_links").select("*"),
+    ]);
+
+    const firstError = results.find((r) => r.error)?.error || linksRes.error;
+    if (firstError) {
+      return { ok: false, error: firstError.message };
+    }
+
+    const out = { caregiver_links: linksRes.data || [] } as Record<SyncableTable, unknown[]> & {
+      caregiver_links: unknown[];
+    };
+    tables.forEach((t, i) => {
+      out[t] = results[i]?.data || [];
+    });
+    return { ok: true, data: out };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "Cloud snapshot pull failed." };
+  }
+}

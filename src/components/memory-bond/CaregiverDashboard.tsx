@@ -44,6 +44,7 @@ import { CaregiverExtrasSection } from "./caregiver/CaregiverExtras";
 import { CaregiverPhotoVerifyCard } from "./caregiver/CaregiverPhotoVerifyCard";
 import { DoctorVisitSummaryModal } from "./DoctorVisitSummaryModal";
 import { generateSecurePairingToken } from "@/lib/caregiverPairing.functions";
+import { createServerPairingCode } from "@/lib/supabaseSyncService";
 import { getActiveSession } from "@/lib/authGuards";
 import {
   computeAllSeniorsWorkload,
@@ -94,6 +95,8 @@ export function CaregiverDashboard({
   const [showPairingGuide, setShowPairingGuide] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [signedPairingToken, setSignedPairingToken] = useState<string | null>(null);
+  const [serverPairingCode, setServerPairingCode] = useState<string | null>(null);
+  const [serverPairingStatus, setServerPairingStatus] = useState<"idle" | "server" | "local">("idle");
 
   // Modals & Drawers
   const [isMonthlySummaryOpen, setIsMonthlySummaryOpen] = useState(false);
@@ -151,13 +154,26 @@ export function CaregiverDashboard({
   const hasConnectedSenior = assignedSeniors.length > 0;
 
   const refreshPairingToken = useCallback(async () => {
+    // 1. Try real server-side one-time expiring pairing code first (migration 0002)
+    try {
+      const serverRes = await createServerPairingCode("Family Caregiver");
+      if (serverRes.code) {
+        setServerPairingCode(serverRes.code);
+        setServerPairingStatus("server");
+        setSignedPairingToken(serverRes.code);
+        return;
+      }
+    } catch {
+      // fall through honestly to local-only indicator
+    }
+    setServerPairingStatus("local");
     try {
       const res = await generateSecurePairingToken({
         data: {
           caregiverId: caregiverUniqueCode,
           caregiverName: store.profile.full_name || "Caregiver",
           relationship: "Family Caregiver",
-          phone: store.profile.phone || "+91 98765 43210",
+          phone: store.profile.phone || "",
         },
       });
       if (res?.token) setSignedPairingToken(res.token);
@@ -1585,13 +1601,36 @@ export function CaregiverDashboard({
             </div>
 
             <div className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-[#F8FAFC] border border-[#E2EAF5]">
-              <QRCodeDisplay value={signedPairingToken || caregiverUniqueCode} size={180} />
+              <QRCodeDisplay value={signedPairingToken || serverPairingCode || caregiverUniqueCode} size={180} />
               <div className="flex items-center gap-2">
-                <span className="font-mono font-black text-lg text-[#1E6FD9]">{caregiverUniqueCode}</span>
-                <Button type="button" size="sm" variant="outline" onClick={handleCopyCaregiverCode} className="h-9 rounded-xl text-xs font-bold gap-1 cursor-pointer">
+                <span className="font-mono font-black text-lg text-[#1E6FD9]">
+                  {serverPairingCode || caregiverUniqueCode}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(serverPairingCode || caregiverUniqueCode);
+                    setCopiedCode(true);
+                    setTimeout(() => setCopiedCode(false), 2000);
+                  }}
+                  className="h-9 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                >
                   <Copy className="h-3.5 w-3.5" /> {copiedCode ? "Copied" : "Copy"}
                 </Button>
               </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                  serverPairingStatus === "server"
+                    ? "bg-[#DCFCE7] text-[#15803D]"
+                    : "bg-[#FEF3C7] text-[#B45309]"
+                }`}
+              >
+                {serverPairingStatus === "server"
+                  ? "Server one-time code • expires in 15 min"
+                  : "Local code only • requires live Supabase pairing migration for cross-device sync"}
+              </span>
             </div>
 
             <button
